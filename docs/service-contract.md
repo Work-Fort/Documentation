@@ -119,7 +119,7 @@ federation({
 })
 ```
 
-- Install `@voidable/ui` and `@voidable/theme` (matching Scope's pinned release, currently `0.14.0`) plus `solid-js` (`^1.9.0`).
+- Install `@voidable/ui` and `@voidable/theme` (matching Scope's pinned release, currently `0.15.0`) plus `solid-js` (`^1.9.0`).
 - **Do not share `@solidjs/router`:** Module Federation's dev virtual module handling does not cleanly share ESM-only `@solidjs/router`; remotes receive initial `route` via `MountProps` and live updates via `workfort:deep-link` instead.
 - Use `props.apiBase ?? ''` when calling backend endpoints so requests flow through Scope's `/forts/{fort}/api/{service}/...` proxy with BFF auth headers injected automatically.
 
@@ -141,10 +141,12 @@ Services exposing terminal or console WebSockets declare their path in `ws_paths
 - **Auth & upgrade:** Browser traffic flows through `/forts/{fort}/api/{service}/{ws_path}` with Scope injecting `Authorization: Bearer <jwt>` on the WebSocket upgrade (never tokens in query strings).
 - **Initial sizing:** Query parameters `?cols=<n>&rows=<n>` on connect.
 - **Terminal I/O:** Binary WebSocket frames carry raw PTY stdin/stdout byte streams.
-- **Resize control:** Text frames carry JSON resize control messages:
+- **Resize & exit control:** Text frames carry JSON control messages — client-to-server resize events and server-to-client exit notifications:
   ```json
   { "type": "resize", "cols": 120, "rows": 40 }
+  { "type": "exit", "exit_code": 0 }
   ```
+- **Upstream HTTP rejection close codes:** When an upstream WebSocket handshake fails or is rejected by policy, Scope maps the HTTP status to an RFC 6455 close code (`4400` for `400`, `4401` for `401`, `4403` for `403`, `4404` for `404`, `4000 + status` for other `4xx`, or `4502` fallback) with the trimmed rejection body so UI terminals can distinguish auth denials from missing sessions.
 
 ## 4. Build & Release Contract
 
