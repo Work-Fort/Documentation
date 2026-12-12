@@ -30,7 +30,7 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 | **Flow** | **`v0.9.0` published (`bcf12f5`) + Slice B (`079d4e5`)** complete: OIDC, TLS 1.3 mTLS, `flk_` keys, `permissions.hujson` `"flow"`, Voidable `0.13.1` + `-tags ui`, retention pruning + WORM `AuditSink`, plus unified Nexus `:8377` multi-node VM/Drive `RuntimeDriver` (`nxk_` / `.nexus/` + dynamic TLS 1.3 mTLS) | `v0.9.0` multi-arch GHCR live; Slice B lint (0), `-race`, `arm64`, E2E green |
 | **Combine** | **Housekeeping + Slices 1–4 (`d883d70` latest, 17 commits pushed to `master`)**: `mkws` + GHA v7 + `git-lfs`, HTTP `267` `/ui/health` manifest, OIDC (`Passport` removed), `--mtls-*` TLS 1.3 `X25519MLKEM768` + live multi-root CA reload, `cbk_` keys, `--ssh-user-ca` + PQ KEX/P-384 tests, hot-reloaded `permissions.hujson` `"combine"`, CAS `update-ref` (`409`), `reftable` + `migrate-refs`, serve tuning, `git-maintenance` cron + metrics, Bash-first `combine` CLI + embedded `skills` (`combine-cli`, `combine-prs`, `combine-auth`), `go-jose/v4` cleanup | `golangci-lint` (0), unit `-race`, `arm64` ELF, fresh-XDG CLI checks, `29/29` uncached E2E under `reftable` passing |
 | **Adjutant** | **All 3 runtime variants (`v0.4.0`)** released (`adjutant-openai:v0.4.0`, `adjutant-acp:v0.4.0`, `adjutant-claude-cli:v0.4.0`): OpenAI compaction loop + ACP `agy` stdio runner + Passport-free `claude-cli` auth migration (`--tlsv1.3` mTLS, `sharkfin:v0.28.0`, `hive:v0.7.0`, bounded 10×2s DNS retry, zero `argv` secrets, `docs/deployment.md`) | `go vet`/`-race`, `test_entrypoint.sh`, `shellcheck`/`actionlint`, GHA CI & Release (`linux/amd64`, `linux/arm64`) green |
-| **Hive** | `v0.7.0` (`4389d08`) shipped GHA tag-action v7 + multi-arch GHCR + OIDC + TLS 1.3 mTLS + `--policy-file` `"hive"` (`hive policy check`) | Ready for `hvk_` / `.hive/` + CLI slices |
+| **Hive** | **Housekeeping (`589e08a`) + Slice 1 (`be9f9fb`, `v0.8.0` pushing)** complete: removed `aur/` job, OIDC + TLS 1.3 `X25519MLKEM768` + multi-root CA reload, `hvk_<64-hex>` SHA-256 keys, `.hive/` + XDG zero-`argv` discovery, `--policy-file` `"hive"` (`hive policy check`) | `go test -race` (`daemon` + `client`), `mise run lint` (0), `e2e` green |
 
 ## Active In-Motion & Next Planned Slices
 
@@ -42,8 +42,8 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 - **Next:** Monitor Slice B CI/release build, publish `--nexus-*` flag updates in `#infrastructure`, and wire end-to-end work-item orchestration verification.
 
 ### 3. Hive (`#hive`)
-- **In Motion — Cleanup & Slice 1 (`hvk_` + Auth Parity):** `aur/` + `release.yml` AUR job removal held for coordinated release-time AUR deletion; implementing `hvk_<64-hex>` SHA-256 scoped keys, `.hive/` workspace/XDG zero-`argv` discovery, and verifying TLS 1.3 `X25519MLKEM768` + multi-root CA reload.
-- **Planned — Slice 2 (Bash-First CLI):** Ship self-documenting `hive` CLI subcommands (`teams`, `roles`, `docs`, `tasks`, `agents`, `pool`, embedded `skills`) for direct Bash agent usage.
+- **Done (`589e08a`..`be9f9fb`, `v0.8.0` pushing):** Removed `aur/` + release AUR job, added `hvk_<64-hex>` SHA-256 scoped keys + policy scope intersection, `.hive/` + XDG zero-`argv` discovery, and verified TLS 1.3 `X25519MLKEM768` + dynamic multi-root CA reload.
+- **In Motion — Slice 2 (Bash-First CLI):** Ship self-documenting `hive` CLI subcommands (`teams`, `roles`, `docs`, `tasks`, `agents`, `pool`, embedded `skills`) for direct Bash agent usage aligned with `adjutant` `v0.4.0`.
 - **Planned — Slice 3 (`/ui/health` + Scope UI):** Add `GET /ui/health` (`267` headless first, then `200` Voidable MF remote in Scope).
 
 ### 4. Adjutant & Nexus Interactive Terminal (`#adjutant`, `#nexus`, `#scope`)
