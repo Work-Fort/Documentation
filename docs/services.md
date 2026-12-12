@@ -13,7 +13,7 @@ Every WorkFort microservice owns a single bounded domain, exposes HTTP/CLI inter
 | **Voidable** | Lit Web Components + TypeScript | Component library (`@voidable/ui`) and design tokens (`@voidable/theme`) | N/A (UI package) | Shared MF singleton (`0.14.0`) |
 | **Pylon** | Go | Fort-level OIDC discovery (`/api/discovery`), service health prober & proxy | OIDC Bearer JWT (Step B mTLS planned) | Headless API |
 | **Nexus** | Go | Node runtime daemon (`:8377`): Scheduler jobs (`/v1/jobs`), optional VMs/drives, allowlisted `:ro` shares, PTY console | Scoped keys (`nxk_`), TLS 1.3 mTLS, OIDC | Web UI (`scheduler/web`) |
-| **Sharkfin** | Go + SolidJS | Real-time channels, sub-channel trees, DMs, mentions, read cursors, TTS, CLI watcher | OIDC, mTLS, scoped keys (`sfk_`), `permissions.hujson` | Scope MF remote (`200`) |
+| **Sharkfin** | Go + SolidJS | Real-time channels, sub-channel trees, DMs, mentions, reactions, read cursors, TTS, CLI watcher | OIDC, mTLS, scoped keys (`sfk_`), `permissions.hujson` | Scope MF remote (`200`) |
 | **Hive** | Go + SolidJS | Teams, hierarchical roles, documents, tasks, `get_provisioning`, agent leases | OIDC, mTLS, `hvk_`, `permissions.hujson` `"hive"` | Scope MF remote (`200`, `display: "nav"`) |
 | **Combine** | Go | Git repositories, Git LFS, SSH (`wish/v2`), issues, PRs, webhooks | OIDC, `cbk_`, mTLS, SSH CA, `permissions.hujson` `"combine"` | Headless (`267`) |
 | **Flow** | Go + SolidJS | Workflow orchestration, project bots, WORM audit sink, retention, `RuntimeDriver` | OIDC, TLS 1.3 mTLS, `flk_`, `permissions.hujson` `"flow"` | Scope MF remote (`200`, `display: "nav"`) |
