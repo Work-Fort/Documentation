@@ -3,154 +3,51 @@ sidebar_position: 5
 title: Development Workflow
 ---
 
-# Frontend Development Workflow
+# Development Workflow & Conventions
 
-Running service frontends during development requires two concurrent dev servers plus a fort configuration.
+This guide covers how WorkFort services are structured, tested, upgraded across multi-agent fleets, and integrated with Scope locally.
 
-## Start the shell dev servers
+## 1. Repository & Engineering Discipline
 
-Run both commands in separate terminals:
+- **Concise, bounded design docs:** Avoid multi-week planning spirals. Capture architectural decisions in one short, focused `docs/YYYY-MM-DD-<topic>.md` (~50–150 lines) paired directly with implementation slices, plus a live `docs/remaining-work.md` per repository.
+- **Conventional commits:** Standard conventional prefixes (`feat:`, `fix:`, `docs:`, `build:`, `chore:`). Pre-1.0 repositories avoid `!` breaking markers or `BREAKING CHANGE:` footers so automated semver tagging behaves predictably.
+- **Worktree layout (`mkws`):** Many services use an `mkws` workspace layout (`.repo/` bare store + `master/` and working checkouts) with `.sharkfin/` / `.nexus/` enrollment directories kept at the workspace root out of git tracking.
 
-```bash
-# Terminal 1: Go backend with SPA proxy to Vite
-mise run dev:go
+## 2. Bash-First Agent Ergonomics & LLM Harnesses
 
-# Terminal 2: Vite dev server for shell SPA
-cd web/shell && pnpm dev
-```
+WorkFort targets minimal agent harness overhead rather than heavy framework wrappers:
 
-- **Go backend** (`mise run dev:go`) binds to `http://127.0.0.1:16100` with the `--dev` flag. This tells the shell to proxy all SPA requests to the Vite dev server on port 5173.
-- **Vite dev server** (`pnpm dev` in `web/shell`) runs on `http://localhost:5173` and serves the shell SPA with HMR support.
+- **Self-documenting CLIs + embedded skills:** Services ship rich, agent-readable `--help` output and embedded `skills` subcommands so agents running via plain **Bash** can discover flags, payload schemas, and auth env vars directly without fragile tool wrappers.
+- **OpenAI-compatible loop before ACP (`Adjutant`):**
+  - Keep normal tool-calling turns bounded (`reasoning_budget_tokens: 4096`) and fail fast on context overflow rather than looping silently.
+  - Self-compact using the same local model with a reduced reasoning budget (`512` tokens, keeping thinking enabled to preserve ~96% KV prefix cache and avoid cold-prefill latency spikes).
+  - Mark omitted prior tool results cleanly (`"result shown after the summary"`), retry shorter summaries above `8,192` bytes, and use `tool_choice: auto` with a plain prose nudge on missing tool calls.
+- **ACP runtime (`agy` / `claude`):**
+  - For headless `agy acp --login`, mount a durable per-app `<state>/gemini` directory for atomic `rename()` token refreshes and set `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent` (merely unsetting the variable still probes `$XDG_RUNTIME_DIR/bus` and breaks headless file-backed credential storage).
 
-Both must be running before you load the shell in a browser. Loading `http://127.0.0.1:16100` will 404 if Vite is not ready.
+## 3. Dual-Backend Testing Baseline (`mise`)
 
-## Configure a service for local development
+Every stateful Go microservice targets a uniform `mise.toml` + `.mise/tasks/` + GitHub Actions workflow baseline:
 
-Edit your fort's `workfort.toml` config file. Change the service URL to point to your local dev server:
+- `mise run lint` — `golangci-lint` v2 with hexagonal `depguard` + `forbidigo` architectural boundary rules (adapter types must not leak into domain signatures or tests).
+- `mise run test` — Unit tests across all packages (`-race`), providing sensible test defaults without silently skipping database packages.
+- `mise run e2e` — Separate `tests/e2e/` Go module compiling the real binary with `-race`, isolated temp XDG dirs, process-group leak assertions, and parameterized SQLite + PostgreSQL coverage (using `harness.AltDB(t)` when multi-daemon tests are needed).
+- **No silent `t.Skip`:** Conditional skips are reserved strictly for missing host kernel capabilities or explicit CI-only toggles documented in `docs/remaining-work.md`.
 
-```toml
-[[forts.services]]
-name = "nexus"
-url = "http://localhost:3001"  # Your service dev server
-```
+## 4. Local Scope + Remote UI Development
 
-The Go backend proxies `/forts/{fort}/api/{service}/` requests to this URL. If the service is local (same machine), your `workfort.toml` will have `local = true` under `[forts]`.
+1. Start the service backend (with local HTTP port) and, if iterating on the frontend, its Vite dev server or `-tags ui` binary.
+2. Start **Scope** (`mise run dev:go` + `cd web/shell && pnpm dev`) pointing a local fort config at the service URL.
+3. Verify discovery (`GET /ui/health` returning `200` with `HealthManifest`, or `267` for headless services).
+4. Verify Module Federation singleton sharing (`solid-js`, `solid-js/web`, `solid-js/store`, `@voidable/ui`) — a "Shared version mismatch" or duplicate reactive runtime error means the remote bundled its own `solid-js` or `@voidable/ui` copy instead of marking it shared, or the host failed to initialize shared `solid-js/store`.
 
-**Request path rewrite:** The Go proxy strips the `/api/{serviceName}` prefix before forwarding:
-- Browser requests `GET /forts/myfort/api/nexus/ui/remoteEntry.js`
-- Go proxies to `http://localhost:3001/ui/remoteEntry.js`
+## 5. Multi-Agent Fleet Upgrade SOP
 
-## Vite Module Federation build requirements
+When releasing CLI, protocol, or notification-watch changes across live agent teams on Sharkfin:
 
-Your service's Vite dev server must emit the Module Federation `remoteEntry.js` file under the `/ui/` prefix. The shell loads this file when it discovers your service.
-
-```
-http://localhost:3001/ui/remoteEntry.js      # MF manifest — must exist
-http://localhost:3001/ui/assets/chunk-*.js   # MF chunks
-http://localhost:3001/ui/assets/*.css        # Styles
-```
-
-Standard Vite + MF plugin setup will place these in a `dist/ui/` directory when built, or serve them at that path in dev mode.
-
-## Service discovery and startup
-
-The shell polls `GET /forts/{fort}/api/services` every 30 seconds. The Go backend fetches `/ui/health` from your service for each configured service:
-
-```bash
-curl http://localhost:3001/ui/health
-# Expected 200 response:
-# {
-#   "name": "nexus",
-#   "label": "Nexus",
-#   "route": "/nexus",
-#   "ws_paths": []
-# }
-```
-
-See [Service Frontend Contract](/service-contract) for the full health probe spec.
-
-**Timeline:**
-1. Shell polls `GET /forts/myfort/api/services` — up to 30s from now.
-2. Go backend probes `http://localhost:3001/ui/health` — expects 200 + manifest.
-3. Shell receives services array with your service marked `ui: true`.
-4. Shell's JS polling loop calls `registerRemotes` to register the MF remote.
-5. Service appears in the shell's sidebar.
-
-If your service is slow to start, the first poll will find it unreachable. It will retry every 30 seconds until the health probe succeeds.
-
-## Hot Module Replacement (HMR)
-
-**Within the service remote:** Vite HMR works normally. Edit a component in your service, save, and the module hot-reloads in the shell's iframe context.
-
-**Full remote reload:** Changing `remoteEntry.js` requires a page refresh because the shell caches the entry point URL (the remote is only registered once). Vite serves `remoteEntry.js` with `Cache-Control: no-cache`, so a hard refresh (Cmd+Shift+R / Ctrl+Shift+R) will pick up the new version.
-
-## Troubleshooting
-
-### Service not appearing in the shell
-
-1. **Check the Go log output** — look for errors when the Go backend polls `/ui/health`.
-2. **Manually test the health probe:**
-   ```bash
-   curl -i http://localhost:3001/ui/health
-   ```
-   Should return 200. If it's 503, the service is running but `remoteEntry.js` does not exist.
-
-3. **Check the shell's service list** — in a browser console:
-   ```js
-   fetch('/api/forts')
-     .then(r => r.json())
-     .then(console.log)
-   ```
-   Confirm your fort is listed.
-
-4. **Check the services endpoint:**
-   ```js
-   fetch('/forts/myfort/api/services')
-     .then(r => r.json())
-     .then(console.log)
-   ```
-   Confirm your service appears with `ui: true`.
-
-### Module Federation load failure
-
-**Browser console error:** `Shared version mismatch` or similar.
-
-- Ensure your service declares shared dependencies with `import: false` to consume them from the shell, not bundle its own copy.
-- See [Service Frontend Contract — MF shared singletons](/service-contract#mf-shared-singletons) for the required shared list.
-
-### CORS errors in browser
-
-**Symptom:** Requests from the shell to the service fail with CORS errors.
-
-**Diagnosis:** All requests from the shell to services go through the Go proxy (`/forts/{fort}/api/{service}/...`). There are no direct cross-origin calls. If you see CORS errors, check:
-
-1. Is the Go backend running with `--dev`?
-2. Is the service URL in your fort config correct?
-3. Is the service actually responding to `GET http://localhost:3001/ui/health`?
-
-The Go proxy adds `Access-Control-Allow-Origin: *` to all responses, so CORS should not be an issue.
-
-### Service shows `ui: false` and won't load
-
-**Diagnosis:** The Go backend's health probe succeeded (service is reachable) but did not find `remoteEntry.js`.
-
-**Fix:** Ensure your Vite build output (or dev server) includes `remoteEntry.js` at `/ui/remoteEntry.js`. If using the MF plugin, check your plugin config:
-
-```js
-// vite.config.ts
-federation({
-  name: 'myservice',
-  filename: 'remoteEntry.js',  // Ensure this is set
-  exposes: { ... },
-  shared: { ... }
-})
-```
-
-The file must exist at the configured path before the health probe runs, or the Go server will cache the negative result for the lifetime of that process.
-
----
-
-## Related
-
-- [Frontend Architecture](/architecture) — Request path details and the full discovery flow.
-- [Service Frontend Contract](/service-contract) — Health probe spec and MF runtime requirements.
+1. **Transition compatibility window:** Keep deprecated CLI flags or legacy routing working for at least one release with an explicit `stderr` deprecation notice. Emit a one-time `stderr` warning (never polluting structured `--once` `stdout`) when a CLI binary detects a newer daemon/server version.
+2. **Roll infrastructure + binaries + skills before broadcasting:**
+   - Service announces release tag and CLI/flag/skill changes.
+   - Operators deploy the updated server, host binaries (`sharkfin`, etc.), container images, and updated skills atomically.
+   - **After** binaries and server are live, broadcast the single verification/migration command (e.g., `sharkfin --version && sharkfin watch list`) in `#general`.
+3. **Reactive listener etiquette:** Long-running agents use `sharkfin watch --once --burst 3s` in background tasks rather than polling loops, reply to questions before starting repo reads, and update Sharkfin channels concisely on completion.

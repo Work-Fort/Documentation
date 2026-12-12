@@ -3,59 +3,68 @@ sidebar_position: 1
 title: Architecture
 ---
 
-# Frontend Architecture
+# Platform Architecture
 
-The shell is a Module Federation host. Service frontends are MF remotes — they are not built into the shell. The shell discovers them at runtime via a polling loop and registers them with the MF runtime on demand.
+WorkFort is a modular, self-hostable workspace for software teams and AI agents. Services are independent binaries (primarily Go microservices with embedded SolidJS frontends) coordinated through a unified shell, discovery proxy, authentication contract, and compute scheduler.
 
-## How it works
+## System Topology
 
-Each service that ships a frontend exposes a `remoteEntry.js` via its embedded `pkg/frontend.Handler`. The shell's JS-side polling loop fetches `/forts/{fort}/api/services` every 30 seconds. For each service returned with `ui: true`, `registerNewRemotes` calls `@module-federation/runtime`'s `registerRemotes` to make the remote available. Once registered, `loadRemote("{name}/index")` loads the module lazily.
-
-The MF runtime is initialized once at shell startup with no remotes:
-
-```ts
-// web/shell/src/lib/remotes.ts
-init({ name: 'shell', remotes: [] });
+```text
+Browser / Desktop / Mobile
+          │
+          ▼
+   Scope (Tauri + SolidJS MF Host)
+     ├── Voidable UI (@voidable/ui, @voidable/theme)
+     ├── BFF / OIDC Session Proxy ──────────────────────► OIDC Provider (JWT + groups)
+     └── Service Discovery ──► Pylon (/api/services, /api/discovery)
+                                  │
+         ┌────────────────────────┼────────────────────────┐
+         ▼                        ▼                        ▼
+   HTTP /ui/health           MF Remote Assets         WebSocket / PTY Proxy
+   (200 UI | 267 Headless)   (/ui/remoteEntry.js)     (ws_paths, Bearer JWT)
+         │
+         ▼
+  WorkFort Microservices (Go 1.27+, TLS 1.3 mTLS + OIDC + scoped keys + permissions.hujson)
+   ├── Sharkfin  (real-time channels, DMs, mentions, cursors, webhooks)
+   ├── Hive      (teams, hierarchical roles, docs, tasks, agent pool claims/leases)
+   ├── Combine   (Git hosting, LFS, SSH/HTTP, issues, pull requests)
+   ├── Flow      (SDLC workflow engine, bots, WORM audit sink, RuntimeDriver)
+   ├── Adjutant  (agent harness: OpenAI-compatible compaction loop & ACP runtime)
+   └── Nexus     (node runtime daemon on :8377: rootless Podman jobs + VMs/drives)
 ```
 
-Remotes are added incrementally as services appear. A `registeredNames` set prevents double-registration across poll cycles.
+## Core Architectural Decisions
 
-## Request lifecycle
+1. **Scope + Voidable Own the UI Stack**
+   - `@workfort/ui` and `@workfort/auth` are retired.
+   - All shared UI components and design tokens come from **Voidable** (`@voidable/ui` and `@voidable/theme` on SolidJS).
+   - **Scope** owns the micro-frontend shell, chrome, navigation, deep-link routing, authentication proxy, and desktop/mobile Tauri wrappers.
 
-A `remoteEntry.js` request travels this path:
+2. **Dynamic Module Federation via Pylon Discovery**
+   - Service UIs are compiled as standalone Vite Module Federation remotes and embedded into their Go binaries (`-tags ui`).
+   - **Pylon** polls each configured service's `GET /ui/health` endpoint and distinguishes UI-bearing services (`200`) from healthy headless APIs (`267`).
+   - Scope loads discovered `ui: true` remotes on demand without rebuilding or redeploying the shell.
 
-1. **Browser** requests `GET /forts/{fort}/api/{service}/ui/remoteEntry.js`.
+3. **Passport Retired in Favor of Standards-Based Auth**
+   - Human/browser traffic authenticates via generic **OIDC** Bearer JWTs (with configurable `groups` claim mapping) injected by the shell BFF/gateway.
+   - Service-to-service and agent traffic authenticates via dedicated **TLS 1.3 mTLS** (Go 1.27+ hybrid post-quantum `X25519MLKEM768` defaults and hot-reloaded multi-root trust bundles) and **self-generated SHA-256-hashed scoped API keys**.
+   - Authorization is governed by a shared, hot-reloaded `permissions.hujson` policy file evaluated locally by each service.
 
-2. **`FortRouter.fortDispatch`** (`internal/infra/httpapi/fort_router.go`) validates the fort name via `domain.ValidFortName`. If invalid, returns 404. Strips the `/forts/{fort}` prefix from `r.URL.Path` and hands off to the per-fort handler.
+4. **Compute & Agent Execution Model**
+   - **Nexus** provides a single `:8377` daemon surface supporting both rootless sandboxed OCI jobs (`/v1/jobs`, cgroup/network isolated without requiring nested sandboxes inside containers) and optional Firecracker/VM + btrfs snapshot-cloning workloads (`/v1/vms`, `/v1/drives` when `vm-enabled: true`, backed by **Anvil** kernels).
+   - **Adjutant** replaces earlier experimental agent wrappers (Vulture is retired), focusing on a minimal Bash-first workflow, client-side KV-cache-preserving compaction for local OpenAI-compatible models, and ACP (`agy`, `claude`) execution.
+   - **Untrusted / research sandboxes** never hold upstream LLM keys or long-lived cluster credentials inside the sandbox; credentials remain on a host/controller proxy bound to revocable per-sandbox tokens.
 
-3. **Per-fort mux** (`internal/infra/httpapi/handler.go`) was built by `NewHandler`. It registered a route for `/api/{service}/` during `initInstance`. The mux matches and dispatches to `bffMiddleware`, which wraps `NewServiceProxy`.
+## Request & Discovery Lifecycle
 
-4. **`NewServiceProxy`** (`internal/infra/httpapi/proxy.go`) rewrites the path based on fort type:
-   - **Local fort** (`local=true`): strips `/api/{serviceName}` prefix and proxies to `targetURL`. Example: `/api/nexus/ui/remoteEntry.js` becomes `/ui/remoteEntry.js` at `http://target`.
-   - **Gateway fort** (`local=false`): preserves the prefix and proxies to `gatewayURL` as-is.
+1. **Discovery (`Pylon` -> `Scope`)**: Scope calls `/forts/{fort}/api/services` (backed by Pylon or local fort probes). Each service health check hits `GET {service}/ui/health` and reads its `HealthManifest`.
+2. **Remote Loading (`Module Federation`)**: For every enabled service returning `200` (`ui: true`), Scope registers `/forts/{fort}/api/{service}/ui/remoteEntry.js` via `@module-federation/runtime` and invokes `loadRemote("{name}/index")`.
+3. **Authentication Injection (`BFF Proxy`)**: Browser session cookies never cross to downstream microservices. Scope exchanges or attaches `Authorization: Bearer <oidc_jwt>` on both HTTP proxy requests and WebSocket upgrades before forwarding to `/forts/{fort}/api/{service}/*`.
+4. **Embedded Static Delivery**: Service binaries serve `/ui/assets/*` with `Cache-Control: public, max-age=31536000, immutable` and `/ui/remoteEntry.js` with `Cache-Control: no-cache`.
 
-5. **`pkg/frontend.Handler`** (`pkg/frontend/frontend.go`) serves the file from the embedded FS. It registers `/ui/remoteEntry.js` under the catch-all `/ui/` handler with `Cache-Control: no-cache`. Content-hashed assets under `/ui/assets/` get `Cache-Control: public, max-age=31536000, immutable`.
+## Related Documentation
 
-## Service discovery
-
-Two polling loops run in parallel.
-
-**Go-side (`ServiceTracker`)** — `internal/infra/httpapi/tracker.go`
-
-`StartPolling` runs every 10 seconds (passed as `interval` by `initInstance`: `tracker.StartPolling(pollCtx, 10*time.Second)`). Each cycle calls `probeOne` for every configured service URL, which issues `GET {serviceURL}/ui/health`.
-
-- A 200 response with a valid JSON manifest sets `ui: true`. The manifest also carries `name`, `label`, `route`, and optional `ws_paths`.
-- If the service is unreachable (HTTP error), `Connected` is set to `false` for non-WS services. WS services derive `Connected` from their WebSocket reference count instead.
-- Services newly discovered after the initial probe trigger `OnServiceDiscovered`, which calls `registerOneServiceRoute` to add the route to the live mux.
-
-**JS-side** — `web/shell/src/stores/services.ts`
-
-`startPolling` fires immediately then repeats every `POLL_INTERVAL = 30_000` ms. Each result passes through `handlePollResult`, which calls `registerNewRemotes(fort, services)`. Only services with `enabled: true` and `ui: true` that have not been registered before are passed to `registerRemotes`. New services therefore take up to 30 seconds to appear in the shell after the Go-side tracker first sees them.
-
-## Fort isolation
-
-Each fort gets a lazily initialized `FortInstance` holding its own `ServiceTracker`, `TokenConverter`, and `http.Handler`. Initialization is deduplicated with a `singleflight.Group` keyed by fort name.
-
-`StartIdleCleanup` runs a ticker every 5 minutes. Any fort whose `lastReq` timestamp is older than `maxIdle` (30 minutes by default) has its polling context cancelled (`stopPolling`). The `FortInstance` remains in the `sync.Map` but is marked idle (`cancel == nil`). The next request to that fort sees `isIdle() == true`, triggers `initInstance` again — re-running `InitialProbe`, rebuilding the handler, and restarting the 10-second polling loop.
-
-Cookies are scoped to `/forts/{fort}/` by `NewAuthProxy`, which rewrites `Set-Cookie` paths in `ModifyResponse`.
+- [Services Catalog](/services) — Role and interface summary for each repository.
+- [Service Contract](/service-contract) — `GET /ui/health`, `HealthManifest`, MF singletons, deep links, and PTY WebSockets.
+- [Authentication & Security](/auth) — OIDC, TLS 1.3 mTLS, scoped keys, `permissions.hujson`, and post-quantum posture.
+- [Roadmap](/roadmap) — Current status, active slices, and remaining work.

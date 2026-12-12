@@ -1,138 +1,91 @@
 ---
 sidebar_position: 4
-title: Authentication
+title: Authentication & Security
 ---
 
-# Authentication — Service Frontend Developer Guide
+# Authentication, Authorization & Security
 
-## BFF Pattern
+WorkFort has retired its bespoke Passport auth service in favor of standard OIDC for human/browser traffic, dedicated TLS 1.3 mTLS + scoped API keys for agents and services, and a shared hot-reloaded `permissions.hujson` authorization policy.
 
-The shell's Go backend acts as a Backend-for-Frontend. Session cookies are never forwarded to downstream services. Instead, `bffMiddleware` (`internal/infra/httpapi/handler.go`) calls `tc.Token(r)` to exchange the incoming cookie for a short-lived JWT, then sets `Authorization: Bearer <token>` before proxying the request.
+## 1. Human & UI Auth: Generic OIDC
 
-```
-Browser ──[session cookie]──> shell (Go) ──[Bearer JWT]──> your service
-```
+Microservices validate standard Bearer JWTs issued by any compliant OIDC provider rather than coupling to a proprietary auth daemon.
 
-Your service receives a standard Bearer JWT. It never sees cookies, and the frontend never sees tokens.
+### Standard Flags & Env Surface
 
-WebSocket upgrades follow the same path: the cookie is exchanged before the upgrade handshake.
+Services expose a uniform OIDC configuration contract (with service-prefixed env vars such as `FLOW_OIDC_*`, `COMBINE_OIDC_*`, `HIVE_OIDC_*`):
 
-## `@workfort/auth` Client API
+- `--oidc-issuer` — Expected token `iss` URL (and discovery source)
+- `--oidc-client-id` — Expected client identifier
+- `--oidc-audiences` — Allowed `aud` claim values
+- `--oidc-groups-claim` — Claim carrying role/group memberships (commonly `groups`)
+- `--oidc-ca-cert` — PEM CA bundle for OIDC discovery/JWKS TLS verification (dynamically reloaded so CA rotations take effect without restarts)
+- `--jwks-cache-file` — Local `0600` disk cache for JWKS/discovery resilience
 
-All adapters use a singleton `AuthClient`. Obtain it with:
+Identity extraction resolves `preferred_username` (falling back to `sub`) along with validated `groups` claims.
 
-```ts
-import { getAuthClient } from '@workfort/auth';
+In browser flows through **Scope**, the shell performs OIDC login (discoverable via **Pylon**'s `GET /api/discovery`) and attaches `Authorization: Bearer <jwt>` on proxied requests. Services never handle browser cookies directly.
 
-const client = getAuthClient();
-```
+## 2. Agent & Service Auth: Dedicated TLS 1.3 mTLS + Scoped API Keys
 
-`getAuthClient()` returns the same instance on every call within a module graph. See [Shared Singleton](#shared-singleton) for why this matters.
+Automated agents and daemon-to-daemon callers authenticate using either dedicated mTLS client certificates, scoped service keys, or both as required by policy.
 
-### Methods and Properties
+### Dedicated `--mtls-*` Listener & Post-Quantum Baseline
 
-| Member | Signature | Description |
+- **Separate mTLS listener:** Services bind a dedicated mTLS listener (`--mtls-bind`, `--mtls-cert`, `--mtls-key`, `--mtls-client-ca`) isolated from the standard OIDC HTTP port.
+- **Strict TLS 1.3 + Hybrid Post-Quantum KEX:** Listeners enforce `MinVersion: tls.VersionTLS13` and preserve Go 1.27+ default TLS 1.3 curve preferences so hybrid post-quantum **`X25519MLKEM768`** negotiates automatically.
+- **No cleartext sensitive traffic on tunnels:** Because overlay/VPN wire transports (such as WireGuard's `Curve25519`) may still rely on classical key exchange, sensitive WorkFort traffic must always traverse TLS 1.3 (either reverse-proxy TLS termination or native service mTLS).
+- **Zero-downtime multi-root CA reload:** Both `--mtls-client-ca` (via `tls.Config.GetConfigForClient`) and `--oidc-ca-cert` must dynamically reload the concatenated CA bundle at runtime rather than caching a startup-only `x509.CertPool`. This enables dual-root rollovers, short-lived (~14-day) intermediates, and hour/day-scale leaf cert rotation with zero service restarts.
+- **Name-constrained agent identity:** Infrastructure deployments can split client-cert issuance into a path- and name-constrained agent intermediate (e.g., `*.agents.example.internal`), capping blast radius if an agent leaf cert leaks while keeping WorkFort's generic SAN-to-principal mapping completely vendor-neutral.
+
+### Scoped Service API Keys
+
+Each stateful service issues and verifies its own prefix-typed keys, storing only SHA-256 hashes at rest:
+
+| Service | Key Prefix | Notes |
 |---|---|---|
-| `getUser()` | `() => User \| null` | Current user, or `null` if unauthenticated |
-| `getSession()` | `() => Session \| null` | Current session, or `null` if unauthenticated |
-| `isAuthenticated` | `boolean` (getter) | `true` when a user is set |
-| `init()` | `async () => void` | Fetches session from auth service, sets up auto-refresh on tab visibility |
-| `logout()` | `async () => void` | POSTs sign-out, clears state, emits `logout` then `change` |
-| `on(event, listener)` | — | Subscribe to events |
-| `off(event, listener)` | — | Unsubscribe |
+| Sharkfin | `sfk_` | Messaging & CLI auth |
+| Nexus | `nxk_` | Node/scheduler enrollment & API calls |
+| Flow | `flk_` | Orchestration, bots, webhook/CLI callers |
+| Hive | `hvk_` | Provisioning & pool claims/leases |
+| Combine | `cbk_` | API, MCP, and Git HTTP Basic/Bearer auth |
 
-`init()` must be called once at app startup before rendering auth-dependent UI. It throws `AuthInitError` if the auth service is unreachable; a 401 response is treated as unauthenticated (no throw).
+#### Strict Secret-Hygiene Rules
 
-Auto-refresh: after the tab has been hidden for more than 5 minutes, the next visibility event triggers a silent `refresh()`. If the session has expired, the `logout` event fires.
+- **Never pass secrets in CLI `argv`:** Flags such as `--service-token <secret>` or `--s3-secret <secret>` leak secrets via `/proc/<pid>/cmdline`, `ps`, and shell history.
+- Supply keys, tokens, and S3/webhook credentials exclusively via `0600` credentials files (`--credentials-file`, `--token-file`, `--audit-s3-credentials-file`), environment variables (`FLOW_SERVICE_TOKEN`, `COMBINE_TOKEN`, etc.), stdin, or config files.
 
-`logout()` is best-effort on the network request — it clears local state and emits events regardless of fetch success.
+## 3. Shared Authorization Policy (`permissions.hujson`)
 
-### Events
+Services enforce default-deny authorization from a shared `--policy-file` written in HuJSON:
 
-| Event | Payload | When |
-|---|---|---|
-| `change` | `User \| null` | Session fetched or cleared |
-| `logout` | `void` | `logout()` called, or session expired on background refresh |
-
-### Types
-
-```ts
-interface User {
-  id: string;
-  username: string;
-  name: string;
-  displayName: string;
-  type: 'user' | 'agent' | 'service';
-}
-
-interface Session {
-  id: string;
-  expiresAt: string;   // ISO 8601
-  refreshedAt: string; // ISO 8601
-}
-```
-
-## Using Auth Per Framework
-
-Framework adapters wrap the singleton client and expose reactive state. See [Shared Packages](/shared-packages) for the full adapter API.
-
-### SolidJS (`@workfort/solid`)
-
-`useAuth()` returns a reactive signal for the current user.
-
-```ts
-import { useAuth } from '@workfort/solid';
-
-function MyComponent() {
-  const { user, isAuthenticated } = useAuth();
-
-  return (
-    <Show when={isAuthenticated()} fallback={<p>Not logged in</p>}>
-      <p>Hello, {user()?.displayName}</p>
-    </Show>
-  );
-}
-```
-
-`user` is a SolidJS signal (`Accessor<User | null>`). `isAuthenticated` is a derived accessor (`() => user() !== null`). Both update reactively when auth state changes.
-
-Cleanup is handled automatically via `onCleanup` — no manual unsubscription needed.
-
-### Other Frameworks
-
-Vue and React adapters follow the same pattern: call the framework-specific hook, receive reactive user state. The underlying singleton and event system are identical. Consult [Shared Packages](/shared-packages).
-
-## Per-Fort Cookie Scoping
-
-Session cookies are scoped to `Path: /forts/{fortName}/`. This is enforced by `NewAuthProxy` (`internal/infra/httpapi/proxy.go`), which rewrites every `Set-Cookie` path on responses from the auth service.
-
-Consequences:
-- Logging into fort `alpha` does not authenticate fort `beta`.
-- The browser will not send fort `alpha`'s cookie on fort `beta`'s requests.
-
-### Error Responses from `bffMiddleware`
-
-| Condition | HTTP Status | Side Effect |
-|---|---|---|
-| No session cookie / not logged in | 401 | — |
-| Session expired | 401 | Cookie cleared (`Max-Age: -1`) |
-| Auth service unreachable | 502 | — |
-
-On 401, redirect the user to the fort's login page. On 502, display a service-unavailable message; do not redirect.
-
-## Shared Singleton
-
-`@workfort/auth` maintains a module-level singleton. If your service frontend bundles its own copy of `@workfort/auth`, it gets a separate instance with no shared state, breaking cross-app auth coordination.
-
-In your Vite module federation config, declare `@workfort/auth` as a shared singleton with `import: false`:
-
-```ts
-// vite.config.ts
-federation({
-  shared: {
-    '@workfort/auth': { singleton: true, import: false },
+```jsonc
+{
+  "groups": {
+    "admins": ["oidc:team-admins", "mtls:operator"],
+    "agents-build": ["key:cbk_runner", "mtls:agent-build.agents.example.internal"]
   },
-})
+  "flow": {
+    "rules": [
+      // Service-specific rule schema
+    ]
+  },
+  "combine": {
+    // Parsed strictly by Combine, ignored cleanly by Flow/Hive/Sharkfin
+  }
+}
 ```
 
-`import: false` means the host (shell) provides the module; your service does not include it in its own bundle. Never bundle your own copy.
+### Required Policy Parser & Reload Behavior
+
+1. **Isolated strict schema validation:** Services unmarshal the top-level document into `map[string]json.RawMessage`, strictly decode `"groups"` and their own service key using `DisallowUnknownFields()`, and ignore sibling service keys. One shared file can therefore configure the entire WorkFort cluster safely.
+2. **Instant hot-reload:** Services watch the **parent directory** of `--policy-file` via `fsnotify` (handling atomic `rename()` replacements by config-management tools), deduplicate via mutex-protected SHA-256 content hashes, and also reload on `SIGHUP`. Failed reloads fail closed/preserve the last known valid policy with clear error logging.
+3. **Offline CI validation (`<svc> policy check`):** Every service ships `<svc> policy check <policy-file> [tests-file]` so infrastructure pipelines can validate syntax, schema, and allow/deny test assertions before deploying policy changes.
+
+## 4. Isolating Untrusted / Research Agent Sandboxes
+
+When running untrusted models or autonomous research workloads in ephemeral sandboxes:
+
+- Keep upstream LLM provider keys and long-lived Sharkfin/Hive/Nexus credentials **outside** the sandbox behind a host/controller HTTP proxy bound to ephemeral, revocable per-sandbox tokens.
+- If a sandbox requires direct messaging or repository access, issue minimal-scope credentials mapped to a dedicated restricted group in `permissions.hujson` (hot-reloaded on grant/revocation).
+- Never embed inner sandboxes (`bwrap`) inside Nexus workload containers; **Nexus** is the container/VM isolation boundary.

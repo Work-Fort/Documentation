@@ -1,112 +1,153 @@
 ---
-sidebar_position: 2
-title: Service Frontend Contract
+sidebar_position: 3
+title: Service Contract
 ---
 
-# Service Frontend Contract
+# Service Contract
 
-A service frontend is a Module Federation remote. It must satisfy both a TypeScript export contract (consumed by the shell) and a Go HTTP contract (consumed by the shell's service tracker).
+WorkFort services conform to a shared HTTP health/discovery contract, TypeScript Module Federation remote interface (for UI services), standardized WebSocket PTY protocol, and multi-arch release layout.
 
----
+## 1. Go HTTP Discovery Contract (`GET /ui/health`)
 
-## TypeScript: `ServiceModule` interface
+Every service exposes `GET /ui/health` returning JSON matching Pylon's `domain.HealthManifest` alongside an explicit status code distinguishing UI-enabled binaries from healthy headless APIs:
 
-The shell loads each service via `loadRemote('{name}/index')` and validates the result. The remote's `index` entrypoint must export:
+| HTTP Status | Meaning | Pylon / Scope Interpretation |
+|---|---|---|
+| `200 OK` | Service healthy and ships embedded UI (`remoteEntry.js` present) | `connected: true`, `ui: true` |
+| `267` | Service healthy, headless / no UI built | `connected: true`, `ui: false` |
+| Non-200/267 or network error | Service unreachable | `connected: false` |
+
+> **Migration note:** HTTP `267` replaces legacy `503` for healthy headless services so load balancers and health checks do not confuse "API-only" with "down."
+
+### `HealthManifest` Payload
+
+```json
+{
+  "name": "flow",
+  "label": "Flow",
+  "route": "/flow",
+  "setup_mode": false,
+  "admin_only": false,
+  "display": "nav",
+  "ws_paths": [],
+  "notification_path": null
+}
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | `string` | Unique remote & route identifier |
+| `label` | `string` | Human-readable label shown in Scope nav/app launcher |
+| `route` | `string` | Base route prefix (e.g., `/flow`, `/combine`, `/chat`) |
+| `setup_mode` | `bool` | Signals initial onboarding state when applicable |
+| `admin_only` | `bool` | Restricts UI visibility to admin principals |
+| `display` | `"nav" \| "menu"` | `"nav"` places service in primary navigation bar; `"menu"` places it in overflow/app menu |
+| `ws_paths` | `[]string` | Registered WebSocket subpaths proxied by Scope (`pipe_ws`) |
+| `notification_path` | `*string` | Optional notification stream endpoint |
+
+### Embedded UI Asset Serving
+
+UI-enabled Go binaries compile web assets via `-tags ui` and serve under `/ui/`:
+
+- `/ui/remoteEntry.js` and HTML entrypoints: `Cache-Control: no-cache`
+- `/ui/assets/*` (content-hashed chunks/CSS): `Cache-Control: public, max-age=31536000, immutable`
+
+## 2. Scope Frontend Remote Contract (Voidable + SolidJS)
+
+Service UIs are built as Vite Module Federation remotes (`@module-federation/vite`) exposing `./index` in `remoteEntry.js`.
+
+### Required Exports (`ServiceModule`)
 
 ```ts
-// web/shell/src/lib/remotes.ts
+export interface MountProps {
+  fort?: string;
+  apiBase?: string;
+  connected: boolean;
+  route?: string;
+}
+
+export interface ServiceManifest {
+  name: string;
+  label: string;
+  route: string;
+  display: 'nav' | 'menu';
+}
+
 export interface ServiceModule {
-  default: (props: { connected: boolean }) => any;
-  manifest: { name: string; label: string; route: string; minWidth?: number };
-  SidebarContent?: () => any;
-  HeaderActions?: () => any;
+  mount(el: HTMLElement, props: MountProps): void;
+  unmount(el: HTMLElement): void;
+  manifest: ServiceManifest;
+  mountSidebar?(el: HTMLElement): void;
+  unmountSidebar?(el: HTMLElement): void;
 }
 ```
 
-`default` and `manifest` are required. `SidebarContent` and `HeaderActions` are optional slots rendered by the shell's layout.
-
-### `connected` semantics
-
-`connected` is derived from the shell's `ServiceTracker`, not from the remote itself.
-
-- **HTTP-only service** (`WSPaths` empty): `connected` is `true` whenever the health probe returns 200, `false` when the service is unreachable.
-- **WebSocket service** (`WSPaths` non-empty): `connected` starts `false` on discovery and becomes `true` only while at least one WS client is connected. The health probe does not affect `connected` for WS services. The tracker maintains a ref count via `OnConnect`/`OnDisconnect`.
-
-### `manifest` must match the Go-side `Manifest`
-
-`name`, `label`, and `route` must be identical to the values the Go binary declares in its `frontend.Manifest`. The shell reads those fields from the health probe; `ServiceModule.manifest` is used by the shell's routing and layout. A mismatch causes undefined behavior.
-
-`minWidth` is TypeScript-only and has no Go equivalent.
-
----
-
-## MF shared singletons
-
-The shell declares the following shared modules in its `vite.config.ts`:
+Remotes mount cleanly into an arbitrary `HTMLElement` using SolidJS `render(...)` and track disposal callbacks per element (e.g., via `WeakMap<HTMLElement, () => void>`):
 
 ```ts
-// web/shell/vite.config.ts
-shared: {
-  'solid-js': { singleton: true, eager: true },
-  '@workfort/ui': { singleton: true, eager: true },
-  '@workfort/ui-solid': { singleton: true, eager: true },
-  '@workfort/auth': { singleton: true, eager: true },
+import { render } from 'solid-js/web';
+
+const roots = new WeakMap<HTMLElement, () => void>();
+
+export function mount(el: HTMLElement, props: MountProps) {
+  const dispose = render(() => <AppShell connected={props.connected} route={props.route} />, el);
+  roots.set(el, dispose);
+}
+
+export function unmount(el: HTMLElement) {
+  roots.get(el)?.();
+  roots.delete(el);
 }
 ```
 
-Remotes that use SolidJS must declare `solid-js`, `@workfort/ui`, `@workfort/ui-solid`, and `@workfort/auth` as shared with `import: false` (consume from shell, do not bundle their own copy).
+### Shared MF Singletons
 
-Remotes that do not use SolidJS should only declare `@workfort/ui` and `@workfort/auth` as shared. Framework adapter libraries are bundled by the remote.
+Scope and Voidable remotes share reactive runtime singletons so signals, stores, and Voidable component styles stay unified without version-split errors:
 
-`@solidjs/router` is **not** shared. MF's dev-mode virtual module generator uses `require()` to detect named exports, which fails for ESM-only packages. Remotes receive routing context through props, not through a shared router instance.
-
----
-
-## Go: `frontend.Manifest` and `frontend.Handler`
-
-### Manifest struct
-
-```go
-// pkg/frontend/frontend.go
-type Manifest struct {
-    Name    string   `json:"name"`
-    Label   string   `json:"label"`
-    Route   string   `json:"route"`
-    WSPaths []string `json:"ws_paths,omitempty"`
-}
+```ts
+// vite.config.ts
+federation({
+  name: 'myservice',
+  filename: 'remoteEntry.js',
+  exposes: { './index': './src/index.tsx' },
+  shared: {
+    'solid-js': { singleton: true },
+    'solid-js/web': { singleton: true },
+    'solid-js/store': { singleton: true },
+    '@voidable/ui': { singleton: true },
+  },
+})
 ```
 
-`WSPaths` controls the `connected` semantics described above. An empty or omitted `WSPaths` marks the service as HTTP-only.
+- Install `@voidable/ui` and `@voidable/theme` (matching Scope's pinned release, currently `0.13.1`) plus `solid-js` (`^1.9.0`).
+- **Do not share `@solidjs/router`:** Module Federation's dev virtual module handling does not cleanly share ESM-only `@solidjs/router`; remotes receive initial `route` via `MountProps` and live updates via `workfort:deep-link` instead.
+- Use `props.apiBase ?? ''` when calling backend endpoints so requests flow through Scope's `/forts/{fort}/api/{service}/...` proxy with BFF auth headers injected automatically.
 
-### `Handler(fsys, manifest)`
+### Deep-Link Navigation Contract
 
-```go
-func Handler(fsys fs.FS, m Manifest) http.Handler
-```
+Scope normalizes incoming routes and notifies already-mounted remotes via `window` custom events:
 
-Mounts the following routes under `/ui/`:
+- **Initial mount:** `props.route` carries the requested sub-route/query/hash when mounted.
+- **In-place navigation:** Scope dispatches `window.CustomEvent('workfort:deep-link', { detail })` where `detail` includes `{ rawRoute, serviceRoute, path, search, hash, channel, messageId }`. (For `/chat`, Scope also emits `workfort:open-channel`.)
 
-| Route | Behavior |
-|---|---|
-| `GET /ui/health` | 200 + manifest JSON if `remoteEntry.js` exists; 503 + manifest JSON otherwise |
-| `/ui/assets/*` | `Cache-Control: public, max-age=31536000, immutable` |
-| `/ui/*` (everything else) | `Cache-Control: no-cache` |
+### In-Progress Enhancement: UI Version Refresh
 
-`fsys` must be rooted at the Vite build output directory. Pass the result of `fs.Sub(embedFS, "web/dist")` or equivalent — `Handler` opens files relative to that root.
+Sharkfin and Scope are co-designing a pattern to detect updated remote builds automatically and refresh the web view cleanly when no unsaved composer input is active (preserving draft/scroll state). Once finalized, this pattern will be standardized across all Scope remotes.
 
-The `remoteEntry.js` existence check runs once when `Handler` is called at server startup. It does not re-check at request time. The health status is immutable for the lifetime of the process.
+## 3. Standardized Interactive WebSocket PTY Protocol
 
-Both 200 and 503 responses include the full manifest JSON body. The tracker uses both status codes: 200 means the UI is built and available (`hasUI = true`), 503 means the service is reachable but the UI is not built (`hasUI = false`). The presence of `ws_paths` in either response determines whether `connected` is WS-driven.
+Services exposing terminal or console WebSockets declare their path in `ws_paths` and adhere to Scope/Nexus's standardized PTY contract:
 
----
+- **Auth & upgrade:** Browser traffic flows through `/forts/{fort}/api/{service}/{ws_path}` with Scope injecting `Authorization: Bearer <jwt>` on the WebSocket upgrade (never tokens in query strings).
+- **Initial sizing:** Query parameters `?cols=<n>&rows=<n>` on connect.
+- **Terminal I/O:** Binary WebSocket frames carry raw PTY stdin/stdout byte streams.
+- **Resize control:** Text frames carry JSON resize control messages:
+  ```json
+  { "type": "resize", "cols": 120, "rows": 40 }
+  ```
 
-## Shell rendering: `ServiceMount`
+## 4. Build & Release Contract
 
-The shell renders each service through `ServiceMount`, which layers four behaviors:
-
-1. **`ErrorBoundary`** — catches any error from `loadRemote` or the remote component itself and renders `<Unavailable>`.
-2. **`Suspense`** — renders `<wf-skeleton width="100%" height="200px">` while the remote module is loading.
-3. **Warning banner** — if the module has loaded but `connected` is `false`, renders a `<wf-banner variant="warning">` instead of the component. The banner message tells the user the service is starting up or temporarily unavailable and will update automatically.
-4. **`<Dynamic>`** — once the module is loaded and `connected` is `true`, renders `mod().default` with `{ connected }` as props.
-
-The condition for the warning banner is `!(mod() || props.connected)`: the banner shows only when both the module is absent and `connected` is false. Once the module has loaded, it is rendered regardless of `connected` — the component receives the live `connected` value as a prop and handles it internally.
+- **Dual-architecture containers & binaries:** CI releases publish multi-arch container images (`linux/amd64`, `linux/arm64`) and native release binaries (building Go with `-tags ui` for services that ship frontends).
+- **Automated tagging:** Tag releases from `master` using upstream semver tag automation (`default_bump: false`, avoiding `!` / `BREAKING CHANGE:` markers pre-1.0).
+- **Zero deployment leakage:** Public repositories, docs, Dockerfiles, and tests must contain zero organization-specific hostnames, CA bundles, credentials, or internal domain names.

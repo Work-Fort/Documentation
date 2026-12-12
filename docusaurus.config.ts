@@ -3,15 +3,20 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
   title: 'WorkFort Docs',
-  tagline: 'Build services on the WorkFort platform',
+  tagline: 'Platform architecture, service contracts, authentication, and active roadmap',
   url: 'https://docs.workfort.dev',
   baseUrl: '/',
-  onBrokenLinks: 'warn',
-  onBrokenMarkdownLinks: 'warn',
+  onBrokenLinks: 'throw',
   favicon: 'img/favicon.ico',
   organizationName: 'Work-Fort',
   projectName: 'Documentation',
   trailingSlash: undefined,
+
+  markdown: {
+    hooks: {
+      onBrokenMarkdownLinks: 'throw',
+    },
+  },
 
   presets: [
     [
@@ -34,7 +39,7 @@ const config: Config = {
       title: 'WorkFort',
       items: [
         { type: 'docSidebar', sidebarId: 'docs', position: 'left', label: 'Docs' },
-        { href: 'https://docs.workfort.dev/design/', label: 'Components', position: 'left' },
+        { to: '/roadmap', label: 'Roadmap', position: 'left' },
         { href: 'https://github.com/Work-Fort', label: 'GitHub', position: 'right' },
       ],
     },

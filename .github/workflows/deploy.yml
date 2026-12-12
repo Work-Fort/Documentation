@@ -22,7 +22,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12
 
       - uses: actions/setup-node@v4
         with:
@@ -31,11 +31,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Build Docusaurus first
-      - run: pnpm docs:build
-
-      # Build Storybook (children first, then host)
-      - run: pnpm storybook:build
+      - run: pnpm build
 
       - uses: actions/upload-pages-artifact@v3
         with:
