@@ -9,14 +9,15 @@ This page is the living product-management snapshot of WorkFort as we close the 
 
 > **Status Legend:** `Done` = implemented and verified locally (some repos are staging commits locally before batch release pushes) · `In Motion` = actively being built · `Planned` = scoped next slice / awaiting alignment.
 
-## Next Major Milestone: Cluster-Native Adjutant (`agy` ACP) Agent
+## Next Major Milestone: Cluster-Native Adjutant Agent (2 Stages)
 
-WorkFort's immediate #1 product milestone is bringing up an **Antigravity agent running over ACP (`agy acp`) inside Adjutant entirely within the Nexus cluster**, able to:
+WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent completely inside the Nexus cluster**, connected to **Sharkfin** over TLS 1.3 and cloning/working on its repository via **GitHub** (decoupled from Combine Slice 2c/3 so Git hosting work finishes cleanly in parallel):
 
-1. Authenticate cleanly with a durable per-app state directory (`<state>/gemini`) and `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent` (via initial `agy acp --login`).
-2. Connect over TLS 1.3 to **Sharkfin** (`sfk_` / `.sharkfin/`, reactive `sharkfin watch --once --burst 3s` wakeups).
-3. Clone and work on its repository via **GitHub** (decoupled from Combine Slice 2c/3 so Git hosting work runs calmly in parallel).
-4. Execute end-to-end inside a Nexus cluster sandbox/VM with bounded boot-time DNS retry, zero nested inner `bwrap`, and env/file-only credentials.
+1. **Stage 1 — "Full Agent in the Box" (On-Cluster OpenAI-Compatible Loop First):**
+   - Run the minimal Go OpenAI-compatible Bash-first agent loop with KV-preserving self-compaction inside a Nexus workload against **on-cluster inference** (zero external LLM keys, no interactive OAuth PTY needed).
+   - Connect directly to Sharkfin (`sharkfin watch --once --burst 3s` + `sfk_`/`.sharkfin/`), clone/work via scoped GitHub credentials, with bounded boot-time DNS retry, zero nested inner `bwrap`, and env/file-only secrets.
+2. **Stage 2 — High-Leverage Cluster ACP (`agy` ACP):**
+   - Bring up `agy acp` inside the cluster (Arch/CachyOS base with `antigravity-cli`, durable private `<state>/gemini`, `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent`) for higher coding throughput, followed by `claude` ACP.
 
 ## Recently Completed Foundations
 
@@ -51,10 +52,10 @@ WorkFort's immediate #1 product milestone is bringing up an **Antigravity agent 
 - **Planned — Slice 3 (`/ui/health` + Scope UI):** Add `GET /ui/health` (`267` headless first, then `200` Voidable MF remote in Scope).
 
 ### 4. Adjutant & Nexus Interactive Terminal (`#adjutant`, `#nexus`, `#scope`)
-- **Priority — Adjutant Slice 1 (Foundation + `agy` ACP Cluster Runner):** Migrate off Passport credentials (`HIVE_PASSPORT_TOKEN` -> env/file-only `sfk_`, `hvk_`, GitHub deploy key/token), add bounded boot-time DNS retry, enforce zero inner `bwrap`, and ship a thin ACP supervisor running `agy acp` inside the cluster against persistent `<state>/gemini` (`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent`) + `sharkfin watch --once --burst 3s` + GitHub repo cloning.
-- **Planned — Adjutant Slice 2 (OpenAI-Compatible Local Loop & `claude` ACP):** Follow `agy` ACP with the Go OpenAI-compatible loop featuring KV-preserving self-compaction (`4096` turn budget, `512` compact budget, `8,192`-byte retry cap) and `claude` ACP support.
+- **Stage 1 (Priority #1 — On-Cluster OpenAI-Compatible Loop & Foundation):** Migrate off Passport credentials (`HIVE_PASSPORT_TOKEN` -> env/file-only `sfk_`, `hvk_`, GitHub deploy key/token), add bounded boot-time DNS retry, enforce zero inner `bwrap`, and ship the minimal Bash-first Go OpenAI-compatible agent loop with KV-preserving self-compaction (`4096` turn budget, `512` compact budget, `8,192`-byte retry cap) + `sharkfin watch --once --burst 3s` wakeups against cluster inference ("full agent in the box").
+- **Stage 2 (`agy` ACP Cluster Runner -> `claude` ACP):** Add the Arch/CachyOS `antigravity-cli` ACP runner with persistent `<state>/gemini` (`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent`) behind Stage 1 for higher coding throughput, then `claude` ACP.
 - **Untrusted Research Sandboxes:** Host/controller credential proxy outside sandboxes so LLM keys and long-lived cluster tokens never enter ephemeral sandboxes.
-- **Interactive Web PTY Terminal (Decision Pending):** Nexus `v0.28.0` `GET /v1/vms/{id}/console` and Scope `pipe_ws` already share the exact standardized binary/resize WebSocket PTY protocol. Remaining work is choosing cluster runtime mode (`vm-enabled: true` vs adding a rootless Podman PTY endpoint) and adding an `admin_only`-gated `xterm.js` console modal in Nexus `scheduler/web` for initial `agy acp --login`.
+- **Interactive Web PTY Terminal (Decision Pending):** Nexus `v0.28.0` `GET /v1/vms/{id}/console` and Scope `pipe_ws` already share the exact standardized binary/resize WebSocket PTY protocol. Remaining work is choosing cluster runtime mode (`vm-enabled: true` vs adding a rootless Podman PTY endpoint) and adding an `admin_only`-gated `xterm.js` console modal in Nexus `scheduler/web` for Stage 2's `agy acp --login`.
 
 ### 5. Sharkfin & Scope Polish (`#sharkfin`, `#scope`)
 - Fix Enter-to-send scroll-to-bottom regression in Sharkfin UI.
