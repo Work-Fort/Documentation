@@ -10,7 +10,7 @@ Every WorkFort microservice owns a single bounded domain, exposes HTTP/CLI inter
 | Component | Stack | Primary Role | Auth / Transport Posture | UI Status |
 |---|---|---|---|---|
 | **Scope** | Rust + Tauri + SolidJS | Desktop/mobile/web MF shell, chrome, BFF proxy, deep links, WS proxy | OIDC sign-in + Bearer pass-through | Host shell (`@voidable/ui`) |
-| **Voidable** | Lit Web Components + TypeScript | Component library (`@voidable/ui`) and design tokens (`@voidable/theme`) | N/A (UI package) | Shared MF singleton (`0.18.0`) |
+| **Voidable** | Lit Web Components + TypeScript | Component library (`@voidable/ui`) and design tokens (`@voidable/theme`) | N/A (UI package) | Shared MF singleton (`0.20.0`) |
 | **Pylon** | Go | Fort-level OIDC discovery (`/api/discovery`), service health prober & proxy | OIDC Bearer JWT (Step B mTLS planned) | Headless API |
 | **Nexus** | Go | Node runtime daemon (`:8377`): Scheduler jobs (`/v1/jobs`), optional VMs/drives, allowlisted `:ro` shares, PTY console | Scoped keys (`nxk_`), TLS 1.3 mTLS, OIDC | Web UI (`scheduler/web`) |
 | **Sharkfin** | Go + SolidJS | Real-time channels, sub-channel trees, DMs, mentions, reactions, read cursors, TTS, CLI watcher | OIDC, mTLS, scoped keys (`sfk_`), `permissions.hujson` | Scope MF remote (`200`) |
