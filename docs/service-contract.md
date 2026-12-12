@@ -123,7 +123,7 @@ federation({
 })
 ```
 
-- Install `@voidable/ui` and `@voidable/theme` (matching Scope's pinned release, currently `0.21.0`) plus `solid-js` (`^1.9.0`).
+- Install `@voidable/ui` and `@voidable/theme` (matching Scope's pinned release, currently `0.23.0`) plus `solid-js` (`^1.9.0`).
 - **Do not share `@solidjs/router`:** Module Federation's dev virtual module handling does not cleanly share ESM-only `@solidjs/router`; remotes receive initial `route` via `MountProps` and live updates via `workfort:deep-link` instead.
 - Use `props.apiBase ?? ''` when calling backend endpoints so requests flow through Scope's `/forts/{fort}/api/{service}/...` proxy with BFF auth headers injected automatically.
 
