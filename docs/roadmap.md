@@ -9,6 +9,15 @@ This page is the living product-management snapshot of WorkFort as we close the 
 
 > **Status Legend:** `Done` = implemented and verified locally (some repos are staging commits locally before batch release pushes) · `In Motion` = actively being built · `Planned` = scoped next slice / awaiting alignment.
 
+## Next Major Milestone: Cluster-Native Adjutant (`agy` ACP) Agent
+
+WorkFort's immediate #1 product milestone is bringing up an **Antigravity agent running over ACP (`agy acp`) inside Adjutant entirely within the Nexus cluster**, able to:
+
+1. Authenticate cleanly with a durable per-app state directory (`<state>/gemini`) and `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent` (via initial `agy acp --login`).
+2. Connect over TLS 1.3 to **Sharkfin** (`sfk_` / `.sharkfin/`, reactive `sharkfin watch --once --burst 3s` wakeups).
+3. Clone and work on its repository via **GitHub** (decoupled from Combine Slice 2c/3 so Git hosting work runs calmly in parallel).
+4. Execute end-to-end inside a Nexus cluster sandbox/VM with bounded boot-time DNS retry, zero nested inner `bwrap`, and env/file-only credentials.
+
 ## Recently Completed Foundations
 
 | Service | Completed Work | Verification Highlights |
@@ -42,10 +51,10 @@ This page is the living product-management snapshot of WorkFort as we close the 
 - **Planned — Slice 3 (`/ui/health` + Scope UI):** Add `GET /ui/health` (`267` headless first, then `200` Voidable MF remote in Scope).
 
 ### 4. Adjutant & Nexus Interactive Terminal (`#adjutant`, `#nexus`, `#scope`)
-- **Adjutant Slice 1:** Migrate off Passport credentials (`HIVE_PASSPORT_TOKEN` -> `hvk_` / mTLS env-only), add bounded boot-time DNS retry loop in entrypoint, and retire legacy command-line token guides (no inner `bwrap` inside Nexus sandboxes).
-- **Adjutant Slice 2 (Minimal Bash Harness):** Ship Go/OpenAI-compatible agent loop with client-side KV-preserving self-compaction (`4096` turn budget, `512` compact budget, `8,192`-byte retry cap), followed by ACP (`agy` with `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent` + persistent `<state>/gemini`, then `claude`).
+- **Priority — Adjutant Slice 1 (Foundation + `agy` ACP Cluster Runner):** Migrate off Passport credentials (`HIVE_PASSPORT_TOKEN` -> env/file-only `sfk_`, `hvk_`, GitHub deploy key/token), add bounded boot-time DNS retry, enforce zero inner `bwrap`, and ship a thin ACP supervisor running `agy acp` inside the cluster against persistent `<state>/gemini` (`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent`) + `sharkfin watch --once --burst 3s` + GitHub repo cloning.
+- **Planned — Adjutant Slice 2 (OpenAI-Compatible Local Loop & `claude` ACP):** Follow `agy` ACP with the Go OpenAI-compatible loop featuring KV-preserving self-compaction (`4096` turn budget, `512` compact budget, `8,192`-byte retry cap) and `claude` ACP support.
 - **Untrusted Research Sandboxes:** Host/controller credential proxy outside sandboxes so LLM keys and long-lived cluster tokens never enter ephemeral sandboxes.
-- **Interactive Web PTY Terminal (Decision Pending):** Nexus `v0.28.0` `GET /v1/vms/{id}/console` and Scope `pipe_ws` already share the exact standardized binary/resize WebSocket PTY protocol. Remaining work is choosing cluster runtime mode (`vm-enabled: true` vs adding a rootless Podman PTY endpoint) and adding an `admin_only`-gated `xterm.js` console modal in Nexus `scheduler/web`.
+- **Interactive Web PTY Terminal (Decision Pending):** Nexus `v0.28.0` `GET /v1/vms/{id}/console` and Scope `pipe_ws` already share the exact standardized binary/resize WebSocket PTY protocol. Remaining work is choosing cluster runtime mode (`vm-enabled: true` vs adding a rootless Podman PTY endpoint) and adding an `admin_only`-gated `xterm.js` console modal in Nexus `scheduler/web` for initial `agy acp --login`.
 
 ### 5. Sharkfin & Scope Polish (`#sharkfin`, `#scope`)
 - Fix Enter-to-send scroll-to-bottom regression in Sharkfin UI.
