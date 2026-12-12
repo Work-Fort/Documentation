@@ -23,7 +23,7 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 
 | Service | Completed Work | Verification Highlights |
 |---|---|---|
-| **Sharkfin** | `v0.30.0` released (`v0.29.1` live on `comms` + `v0.30.0` Slice 1: `018_super_admin.sql` SQLite/Postgres parity, `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` immutable `AuthID` matching, `admin` vs `super_admin` guards) | All 16 CI jobs (`e2e-sqlite` + `e2e-postgres`) + multi-arch GHCR green |
+| **Sharkfin** | `v0.31.0` released (`v0.29.1` live on `comms`; `v0.30.0` `018_super_admin.sql` + `SHARKFIN_BOOTSTRAP_SUPER_ADMIN`; `v0.31.0` `019_policy_store.sql` DB `policy_revisions`, `--policy-file` deterministic `409` guard + `POST /api/v1/admin/policy/import` + `sharkfin admin policy`) | All 16 CI jobs (`e2e-sqlite` + `e2e-postgres`) + multi-arch GHCR green |
 | **Pylon** | `v0.5.0` online (`GET /ui/health` `200`/`267` `HealthManifest`, `GET /api/discovery` OIDC config, Step B mTLS deferred cleanly) | CI + E2E passing |
 | **Scope** | Local-fort Pylon discovery merge (`probe_and_merge_pylon`), Voidable UI migration (`@voidable/ui` `0.13.1`), `workfort:deep-link` dispatch, WS PTY proxy (`pipe_ws`) | Cargo + web builds passing |
 | **Nexus** | `v0.28.0` unified `:8377` daemon combining rootless Podman jobs (`/v1/jobs`, `pasta` + `nftables`, `MemorySwapMax=0`, `quiet_lanes`) and optional `/v1/vms` + `/v1/drives/clone` + `/v1/vms/{id}/console` PTY | Live across nodes (`vm-enabled: false` today) |
@@ -49,9 +49,10 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 - **Untrusted Research Sandboxes:** Host/controller credential proxy outside sandboxes so LLM keys and long-lived cluster tokens never enter ephemeral sandboxes.
 - **Interactive Web PTY Terminal (Decision Pending):** Nexus `v0.28.0` `GET /v1/vms/{id}/console` and Scope `pipe_ws` already share the exact standardized binary/resize WebSocket PTY protocol. Remaining work is choosing cluster runtime mode (`vm-enabled: true` vs adding a rootless Podman PTY endpoint) and adding an `admin_only`-gated `xterm.js` console modal in Nexus `scheduler/web` for Stage 2's `agy acp --login`.
 
-### 5. Sharkfin & Scope Polish (`#sharkfin`, `#scope`, `#pylon`, `#voidable`)
-- **Released in Sharkfin `v0.30.0` (`comms` on `v0.29.1`) — Slice 1 Complete, Slice 2 In Motion:** Built-in `super_admin` tier (`018_super_admin.sql`), `SHARKFIN_BOOTSTRAP_SUPER_ADMIN` immutable `AuthID` matching, and strict `admin` vs `super_admin` guards shipped across all 16 CI jobs (`e2e-sqlite` + `e2e-postgres`). Moving into **Slice 2** (`019_policy_store.sql` + explicit `POST /api/v1/admin/policy/import` cutover preserving `--policy-file` authority until switched), then **Slice 3** (dynamic DB settings + Voidable admin tabs).
-- **Planned — Emoji Reactions & Shell Generalization:** Pair Voidable reaction strip / emoji picker (`👍` quick acks) with Sharkfin DB/WS/REST/MCP/`sharkfin react` CLI support, coordinate Scope Android/shell `?delay=` + `workfort:update-available` integration, and generalize `/ui/health` `version`/`ui_hash` auto-refresh across Pylon and Scope service remotes.
+### 5. Sharkfin, Voidable & Scope (`#sharkfin`, `#voidable`, `#scope`, `#pylon`)
+- **Released in Sharkfin `v0.31.0` (`comms` on `v0.29.1`) — Slices 1–2 Complete, Slice 3 In Motion:** Shipped `super_admin` tier (`018_super_admin.sql`, `v0.30.0`) and DB `policy_revisions` store (`019_policy_store.sql`, `v0.31.0`, keeping `--policy-file` strictly authoritative with `409` until explicit `POST /api/v1/admin/policy/import`, plus `sharkfin admin policy` CLI). Implementing **Slice 3**: dynamic DB settings, Voidable admin Settings/Policy/Roles UI, and resizable channel sidebar + unread badge line-wrap fix.
+- **Voidable (`#voidable`) & Emoji Reactions:** Handoff complete; awaiting resume/PR `#146` (`0.14.0`) clearance in `#human-needed`, then queuing `0.15.0` ergonomics (`<void-compose-input>` `#148` actions slot, `<void-switch>` full-width row, `overlay.ts`/`popover.css` fixes), reaction strip + emoji picker (`👍` acks + `sharkfin react` CLI), and evaluating reusable `CodeBlock`/`QuickSwitcher`/splitter components.
+- **Shell Generalization:** Coordinate Scope Android/shell `?delay=` + `workfort:update-available` integration and generalize `/ui/health` `version`/`ui_hash` auto-refresh across Pylon and Scope service remotes.
 
 ## Cross-Cutting Security & Post-Quantum Readiness
 
