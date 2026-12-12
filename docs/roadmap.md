@@ -28,19 +28,16 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 | **Scope** | Local-fort Pylon discovery merge (`probe_and_merge_pylon`), Voidable UI migration (`@voidable/ui` `0.13.1`), `workfort:deep-link` dispatch, WS PTY proxy (`pipe_ws`) | Cargo + web builds passing |
 | **Nexus** | `v0.28.0` unified `:8377` daemon combining rootless Podman jobs (`/v1/jobs`, `pasta` + `nftables`, `MemorySwapMax=0`, `quiet_lanes`) and optional `/v1/vms` + `/v1/drives/clone` + `/v1/vms/{id}/console` PTY | Live across nodes (`vm-enabled: false` today) |
 | **Flow** | **Slices A + C1 + C4 + C2 + C3** (`d2cb1ad`, `bca6db6`, `e360d96`, `bcf12f5` local on `master`): OIDC, TLS 1.3 mTLS, `flk_` keys, `permissions.hujson` `"flow"`, `flow policy check`, `@voidable/ui` `0.13.1` + deep-link + `-tags ui` builds, `retention_days` pruning, SHA-256 chained WORM `AuditSink` (File + pure-stdlib S3 Object Lock) + `flow audit verify`, zero `--service-token` CLI flags | `mise run lint` (0), unit `-race`, `arm64` ELF, SQLite E2E all green |
-| **Combine** | **Housekeeping + Slices 1 & 2 (2a/2b/2c)** local on `master` (`9e0d4ad` latest): `mkws` + GHA v7 + `git-lfs`, HTTP `267` `/ui/health` manifest, `Passport` removed in favor of OIDC, `--mtls-*` TLS 1.3 `X25519MLKEM768` + live multi-root CA reload, `cbk_` keys, `--ssh-user-ca` + PQ KEX/P-384 tests, hot-reloaded `permissions.hujson` `"combine"` (`combine policy check`) across REST/Git/SSH/`pre-receive` | `golangci-lint` (0), unit `-race`, `arm64` ELF, 29/29 uncached E2E + policy CLI smoke tests passing |
+| **Combine** | **Housekeeping + Slices 1–3 (`b462d7f` latest)** local on `master`: `mkws` + GHA v7 + `git-lfs`, HTTP `267` `/ui/health` manifest, OIDC (`Passport` removed), `--mtls-*` TLS 1.3 `X25519MLKEM768` + live multi-root CA reload, `cbk_` keys, `--ssh-user-ca` + PQ KEX/P-384 tests, hot-reloaded `permissions.hujson` `"combine"`, CAS `update-ref` (`409`), `reftable` default + `migrate-refs`, serve tuning, background `git-maintenance` cron + metrics | `golangci-lint` (0), unit `-race`, `arm64` ELF, 29/29 uncached E2E under `reftable` + policy CLI smoke tests passing |
 | **Adjutant** | **Stage 1 (`adjutant-openai:v0.2.0`)** released: minimal stdlib Go Bash-first OpenAI loop (`reasoning_budget_tokens` `4096`/`512` KV-preserving self-compaction, `8,192`-byte retry), `sharkfin watch --once --burst 3s`, bounded 10×2s boot DNS retry, file-backed `GIT_ASKPASS`/SSH deploy key auth, multi-arch GHCR (`v0.2.0`) | Local `go vet` / `-race` (6 pkgs) + GHA CI & Release (`linux/amd64`, `linux/arm64`) green |
 | **Hive** | `mkws` + Nexus enrollment + native `arm64` CI workflows aligned on target architecture | Ready for auth/CLI slices |
 
 ## Active In-Motion & Next Planned Slices
 
 ### 1. Combine (`#combine`)
-- **In Motion — Slice 3 (Pando-Inspired Git Scale):**
-  - `3a`: Compare-and-swap `git update-ref <ref> <new> <old>` (`409` on concurrent race) and `reftable` initialization/migration.
-  - `3b`: Disable inline GC (`receive.autogc=false`, `gc.auto=0`) and enable `pack.allowPackReuse=multi`, `core.commitGraph=true`, `core.multiPackIndex=true`, and bitmaps.
-  - `3c`: Background `git maintenance` cron job (`commit-graph`, `incremental-repack`, `multi-pack-index --bitmap`, reftable compaction) with Prometheus metrics.
-- **Planned — Slice 4 & Maintenance:** Self-documenting Bash-first `combine` CLI (`repos`, `issues`, `prs`, `reviews`, `skills`), plus post-Slice-2 audit of remaining legacy `github.com/charmbracelet/*` imports (`keygen`, `ssh`, `git-lfs-transfer`, `x/ansi`) now that upstream `soft-serve` is archived.
-- **Release Gate:** Hold local `master` commits (`13abc59`..`9e0d4ad`) pending final review push approval.
+- **In Motion — Slice 4 & Maintenance:** Self-documenting Bash-first `combine` CLI (`repos`, `issues`, `prs`, `reviews`, embedded `skills`) alongside `mcp-bridge`, plus `go.mod` audit of remaining legacy `github.com/charmbracelet/*` imports (`keygen`, `ssh`, `git-lfs-transfer`, `x/ansi`) now that upstream `soft-serve` is archived.
+- **Done Locally (Slices 1–3, `b462d7f` latest):** HTTP `267` `/ui/health`, OIDC/mTLS/`cbk_`/SSH-CA/`permissions.hujson` `"combine"`, CAS `update-ref` PR merges, `reftable` default + `migrate-refs`, serve tuning, and decoupled `git-maintenance` cron + Prometheus metrics.
+- **Release Gate:** Hold local `master` commits pending push approval.
 
 ### 2. Flow (`#flow`)
 - **Planned — Slice B (`RuntimeDriver`):** Update Flow's Nexus driver to unified `:8377` with `nxk_` / mTLS auth, multi-node failover, and either Scheduler `/v1/jobs` or `/v1/vms` + `/v1/drives/clone` depending on cluster `vm-enabled` target mode.
