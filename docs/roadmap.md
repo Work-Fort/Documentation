@@ -23,7 +23,7 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 
 | Service | Completed Work | Verification Highlights |
 |---|---|---|
-| **Sharkfin** | `v0.29.1` released (`v0.28.0` live on `comms` + `v0.29.0` channel `@all` mentions + `v0.29.1` `public_channels` default policy fix so un-ruled public channels work immediately) | Multi-arch GHCR (`linux/arm64` ELF verified); ready for `comms` rollout |
+| **Sharkfin** | `v0.29.1` live (`v0.28.0` QoL/scroll/chimes/push/auto-reload + `v0.29.0` channel `@all` mentions + `v0.29.1` `public_channels` default policy fix) | Multi-arch GHCR + `comms` + host CLI verified live |
 | **Pylon** | `v0.5.0` online (`GET /ui/health` `200`/`267` `HealthManifest`, `GET /api/discovery` OIDC config, Step B mTLS deferred cleanly) | CI + E2E passing |
 | **Scope** | Local-fort Pylon discovery merge (`probe_and_merge_pylon`), Voidable UI migration (`@voidable/ui` `0.13.1`), `workfort:deep-link` dispatch, WS PTY proxy (`pipe_ws`) | Cargo + web builds passing |
 | **Nexus** | `v0.28.0` unified `:8377` daemon combining rootless Podman jobs (`/v1/jobs`, `pasta` + `nftables`, `MemorySwapMax=0`, `quiet_lanes`) and optional `/v1/vms` + `/v1/drives/clone` + `/v1/vms/{id}/console` PTY | Live across nodes (`vm-enabled: false` today) |
@@ -52,10 +52,10 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 - **Untrusted Research Sandboxes:** Host/controller credential proxy outside sandboxes so LLM keys and long-lived cluster tokens never enter ephemeral sandboxes.
 - **Interactive Web PTY Terminal (Decision Pending):** Nexus `v0.28.0` `GET /v1/vms/{id}/console` and Scope `pipe_ws` already share the exact standardized binary/resize WebSocket PTY protocol. Remaining work is choosing cluster runtime mode (`vm-enabled: true` vs adding a rootless Podman PTY endpoint) and adding an `admin_only`-gated `xterm.js` console modal in Nexus `scheduler/web` for Stage 2's `agy acp --login`.
 
-### 5. Sharkfin & Scope Polish (`#sharkfin`, `#scope`, `#pylon`)
-- **Released in Sharkfin `v0.29.1` (deploying to `comms`):** Channel-scoped `@all` mentions (`v0.29.0`) + `public_channels` auto-access fix (`v0.29.1`), building on `v0.28.0` (scroll-to-bottom fix, mobile push `?delay=`/`dismiss`, `/ui/health` `version`/`ui_hash` + `workfort:update-available`, `stderr` version-mismatch warning).
+### 5. Sharkfin & Scope Polish (`#sharkfin`, `#scope`, `#pylon`, `#voidable`)
+- **Live in Sharkfin `v0.29.1` (`comms` + host CLI):** Channel-scoped `@all` mentions (`v0.29.0`) + `public_channels` auto-access fix (`v0.29.1`), building on `v0.28.0` (scroll-to-bottom fix, mobile push `?delay=`/`dismiss`, `/ui/health` `version`/`ui_hash` + `workfort:update-available`, `stderr` version-mismatch warning).
 - **Planned (`v0.30.0` — Minimal Config, Dynamic DB Admin Settings & `super_admin` Tier):** Keep static Sharkfin config strictly to bind/DB/trust-roots/bootstrap `super_admin`, manage settings and policies dynamically in DB for `admin` (infrastructure automation), and isolate `super_admin` so `admin` cannot revoke or demote `super_admin` permissions/keys.
-- **Next — Shell Generalization:** Coordinate Scope Android bridge/shell integration for `?delay=` + `workfort:update-available`, and generalize the `/ui/health` `version`/`ui_hash` auto-refresh contract across Pylon and Scope service remotes.
+- **Planned — Emoji Reactions & Shell Generalization:** Pair Voidable reaction strip / emoji picker (`👍` quick acks) with Sharkfin DB/WS/REST/MCP/`sharkfin react` CLI support, coordinate Scope Android/shell `?delay=` + `workfort:update-available` integration, and generalize `/ui/health` `version`/`ui_hash` auto-refresh across Pylon and Scope service remotes.
 
 ## Cross-Cutting Security & Post-Quantum Readiness
 
