@@ -7,7 +7,7 @@ title: Roadmap (In-Motion & Planned)
 
 This page is the living product-management snapshot of WorkFort as we close the final ~5–10% to a full end-to-end online workspace.
 
-> **Status Legend:** `Done` = implemented and verified locally (some repos are staging commits locally before batch release pushes) · `In Motion` = actively being built · `Planned` = scoped next slice / awaiting alignment.
+> **Status Legend:** `Done` = implemented and verified (released/pushed to GitHub `master` unless noted) · `In Motion` = actively being built · `Planned` = scoped next slice / awaiting alignment.
 
 ## Next Major Milestone: Cluster-Native Adjutant Agent (2 Stages)
 
@@ -27,19 +27,18 @@ WorkFort's immediate #1 milestone is running an autonomous **Adjutant agent comp
 | **Pylon** | `v0.5.0` online (`GET /ui/health` `200`/`267` `HealthManifest`, `GET /api/discovery` OIDC config, Step B mTLS deferred cleanly) | CI + E2E passing |
 | **Scope** | Local-fort Pylon discovery merge (`probe_and_merge_pylon`), Voidable UI migration (`@voidable/ui` `0.13.1`), `workfort:deep-link` dispatch, WS PTY proxy (`pipe_ws`) | Cargo + web builds passing |
 | **Nexus** | `v0.28.0` unified `:8377` daemon combining rootless Podman jobs (`/v1/jobs`, `pasta` + `nftables`, `MemorySwapMax=0`, `quiet_lanes`) and optional `/v1/vms` + `/v1/drives/clone` + `/v1/vms/{id}/console` PTY | Live across nodes (`vm-enabled: false` today) |
-| **Flow** | **Slices A + C1 + C4 + C2 + C3** (`d2cb1ad`, `bca6db6`, `e360d96`, `bcf12f5` cleared to push): OIDC, TLS 1.3 mTLS, `flk_` keys, `permissions.hujson` `"flow"`, `flow policy check`, `@voidable/ui` `0.13.1` + deep-link + `-tags ui` builds, `retention_days` pruning, SHA-256 chained WORM `AuditSink` (File + pure-stdlib S3 Object Lock) + `flow audit verify`, zero `--service-token` CLI flags | `mise run lint` (0), unit `-race`, `arm64` ELF, SQLite E2E all green |
-| **Combine** | **Housekeeping + Slices 1–4 (`d883d70` latest, 17 commits)** local on `master`: `mkws` + GHA v7 + `git-lfs`, HTTP `267` `/ui/health` manifest, OIDC (`Passport` removed), `--mtls-*` TLS 1.3 `X25519MLKEM768` + live multi-root CA reload, `cbk_` keys, `--ssh-user-ca` + PQ KEX/P-384 tests, hot-reloaded `permissions.hujson` `"combine"`, CAS `update-ref` (`409`), `reftable` + `migrate-refs`, serve tuning, `git-maintenance` cron + metrics, Bash-first `combine` CLI + embedded `skills` (`combine-cli`, `combine-prs`, `combine-auth`), `go-jose/v4` cleanup | `golangci-lint` (0), unit `-race`, `arm64` ELF, fresh-XDG CLI checks, `29/29` uncached E2E under `reftable` passing |
+| **Flow** | **Slices A + C1 + C4 + C2 + C3** (`d2cb1ad`, `bca6db6`, `e360d96`, `bcf12f5` pushed to `master`): OIDC, TLS 1.3 mTLS, `flk_` keys, `permissions.hujson` `"flow"`, `flow policy check`, `@voidable/ui` `0.13.1` + deep-link + `-tags ui` builds, `retention_days` pruning, SHA-256 chained WORM `AuditSink` (File + pure-stdlib S3 Object Lock) + `flow audit verify`, zero `--service-token` CLI flags | `mise run lint` (0), unit `-race`, `arm64` ELF, SQLite E2E all green |
+| **Combine** | **Housekeeping + Slices 1–4 (`d883d70` latest, 17 commits pushed to `master`)**: `mkws` + GHA v7 + `git-lfs`, HTTP `267` `/ui/health` manifest, OIDC (`Passport` removed), `--mtls-*` TLS 1.3 `X25519MLKEM768` + live multi-root CA reload, `cbk_` keys, `--ssh-user-ca` + PQ KEX/P-384 tests, hot-reloaded `permissions.hujson` `"combine"`, CAS `update-ref` (`409`), `reftable` + `migrate-refs`, serve tuning, `git-maintenance` cron + metrics, Bash-first `combine` CLI + embedded `skills` (`combine-cli`, `combine-prs`, `combine-auth`), `go-jose/v4` cleanup | `golangci-lint` (0), unit `-race`, `arm64` ELF, fresh-XDG CLI checks, `29/29` uncached E2E under `reftable` passing |
 | **Adjutant** | **All 3 runtime variants (`v0.4.0`)** released (`adjutant-openai:v0.4.0`, `adjutant-acp:v0.4.0`, `adjutant-claude-cli:v0.4.0`): OpenAI compaction loop + ACP `agy` stdio runner + Passport-free `claude-cli` auth migration (`--tlsv1.3` mTLS, `sharkfin:v0.28.0`, `hive:v0.7.0`, bounded 10×2s DNS retry, zero `argv` secrets, `docs/deployment.md`) | `go vet`/`-race`, `test_entrypoint.sh`, `shellcheck`/`actionlint`, GHA CI & Release (`linux/amd64`, `linux/arm64`) green |
 | **Hive** | `v0.7.0` (`4389d08`) shipped GHA tag-action v7 + multi-arch GHCR + OIDC + TLS 1.3 mTLS + `--policy-file` `"hive"` (`hive policy check`) | Ready for `hvk_` / `.hive/` + CLI slices |
 
 ## Active In-Motion & Next Planned Slices
 
 ### 1. Combine (`#combine`)
-- **Done Locally (Slices 1–4 complete, `17` commits ahead on `master`, latest `d883d70`):** HTTP `267` `/ui/health`, OIDC/mTLS/`cbk_`/SSH-CA/`permissions.hujson` `"combine"` (`combine policy check`), CAS `update-ref` PR merges, `reftable` default + `migrate-refs`, serve tuning, decoupled `git-maintenance` cron + metrics, shared `apiclient` + `mcp-bridge` alignment, Bash-first `combine repos|issues|prs|reviews` + `combine skills` CLI, and `go-jose/v3` -> `go-jose/v4` `go.mod` cleanup.
-- **Release Gate (`#human-needed`):** All scoped slices are verified and ready — awaiting human `git push origin master` sign-off to cut multi-arch GHCR release.
+- **Done & Pushed (Slices 1–4 complete, `17` commits through `d883d70`):** HTTP `267` `/ui/health`, OIDC/mTLS/`cbk_`/SSH-CA/`permissions.hujson` `"combine"` (`combine policy check`), CAS `update-ref` PR merges, `reftable` default + `migrate-refs`, serve tuning, decoupled `git-maintenance` cron + metrics, shared `apiclient` + `mcp-bridge` alignment, Bash-first `combine repos|issues|prs|reviews` + `combine skills` CLI, and `go-jose/v3` -> `go-jose/v4` `go.mod` cleanup; building tagged multi-arch GHCR release.
 
 ### 2. Flow (`#flow`)
-- **Release Gate Cleared:** Cleared `d2cb1ad..bcf12f5` for `git push origin master` -> tagged multi-arch GHCR (`-tags ui`) build & `#infrastructure` deployment.
+- **Pushed (`d2cb1ad..bcf12f5`):** Building tagged multi-arch GHCR (`-tags ui`) image for deployment.
 - **In Motion — Slice B (`RuntimeDriver` v2):** Target Nexus **VM/Drive mode** (`/v1/vms` + `/v1/drives` + `/v1/drives/clone`) on unified `:8377` (1:1 k8s Pod/PVC/Snapshot mapping), adding multi-node affinity/failover (`--nexus-urls`), `nxk_` file/env/.nexus auth (zero `argv` secrets), and TLS 1.3 mTLS (`X25519MLKEM768` + dynamic multi-root CA reload).
 
 ### 3. Hive (`#hive`)
