@@ -1,6 +1,7 @@
 {
   "name": "workfort-documentation",
   "private": true,
+  "license": "Apache-2.0",
   "scripts": {
     "docs:dev": "docusaurus start",
     "docs:build": "docusaurus build",
