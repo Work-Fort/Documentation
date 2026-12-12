@@ -29,6 +29,8 @@ Every service exposes `GET /ui/health` returning JSON matching Pylon's `domain.H
   "setup_mode": false,
   "admin_only": false,
   "display": "nav",
+  "version": "v0.10.4",
+  "ui_hash": "2b0cd9b09a65e1d1",
   "ws_paths": [],
   "notification_path": null
 }
@@ -42,6 +44,8 @@ Every service exposes `GET /ui/health` returning JSON matching Pylon's `domain.H
 | `setup_mode` | `bool` | Signals initial onboarding state when applicable |
 | `admin_only` | `bool` | Restricts UI visibility to admin principals |
 | `display` | `"nav" \| "menu"` | `"nav"` places service in primary navigation bar; `"menu"` places it in overflow/app menu |
+| `version` | `string` (optional) | Running service build/release version (forwarded by Pylon `/api/services`) |
+| `ui_hash` | `string` (optional) | Deterministic 16-hex SHA-256 prefix over embedded UI entrypoints (omitted on headless `267` responses) |
 | `ws_paths` | `[]string` | Registered WebSocket subpaths proxied by Scope (`pipe_ws`) |
 | `notification_path` | `*string` | Optional notification stream endpoint |
 
@@ -49,7 +53,7 @@ Every service exposes `GET /ui/health` returning JSON matching Pylon's `domain.H
 
 UI-enabled Go binaries compile web assets via `-tags ui` and serve under `/ui/`:
 
-- `/ui/remoteEntry.js` and HTML entrypoints: `Cache-Control: no-cache`
+- `GET /ui/health`, `/ui/remoteEntry.js`, and HTML entrypoints: `Cache-Control: no-cache`
 - `/ui/assets/*` (content-hashed chunks/CSS): `Cache-Control: public, max-age=31536000, immutable`
 
 ## 2. Scope Frontend Remote Contract (Voidable + SolidJS)
@@ -130,9 +134,13 @@ Scope normalizes incoming routes and notifies already-mounted remotes via `windo
 - **Initial mount:** `props.route` carries the requested sub-route/query/hash when mounted.
 - **In-place navigation:** Scope dispatches `window.CustomEvent('workfort:deep-link', { detail })` where `detail` includes `{ rawRoute, serviceRoute, path, search, hash, channel, messageId }`. (For `/chat`, Scope also emits `workfort:open-channel`.)
 
-### In-Progress Enhancement: UI Version Refresh
+### UI Version Refresh & Idle-Safe Reload (`workfort:update-available`)
 
-Sharkfin and Scope are co-designing a pattern to detect updated remote builds automatically and refresh the web view cleanly when no unsaved composer input is active (preserving draft/scroll state). Once finalized, this pattern will be standardized across all Scope remotes.
+All UI-bearing remotes participate in centralized update detection without per-remote polling boilerplate:
+
+- **Backend & discovery:** Services emit `version` and deterministic `ui_hash` on `GET /ui/health` with `Cache-Control: no-cache`; **Pylon** forwards both optional fields (`omitempty`) on `/api/services` (and sends `Cache-Control: no-cache` on probes).
+- **Shell cache-busting & diffing (`Scope`):** Scope diffs `(version, ui_hash)` per tracked service, appends `?v=<ui_hash || version>` to `/ui/remoteEntry.js`, updates unregistered remote entries cleanly via `registerRemotes(..., { force: true })`, and dispatches `workfort:update-available` (`{ service, version, ui_hash }`) whenever an already-loaded remote changes in-session.
+- **Idle-safe reload & opt-out (`data-wf-busy="true"`):** Scope auto-reloads with a per-service `sessionStorage` loop guard when idle; active dictation, recent user input, open `<void-dialog open>` / `<dialog open>` modals, non-empty visible inputs/composers, or any non-modal DOM subtree marked `data-wf-busy="true"` defer automatic reload and surface a manual `<void-banner>` prompt instead.
 
 ## 3. Standardized Interactive WebSocket PTY Protocol
 
