@@ -9,7 +9,7 @@ Every WorkFort microservice owns a single bounded domain, exposes HTTP/CLI inter
 
 | Component | Stack | Primary Role | Auth / Transport Posture | UI Status |
 |---|---|---|---|---|
-| **Scope** | Rust + Tauri + SolidJS | Desktop/mobile/web MF shell, chrome, BFF proxy, deep links, WS proxy | OIDC sign-in + Bearer pass-through | Host shell (`@voidable/ui`) |
+| **WorkFort App (`Scope`)** | Rust + Tauri + SolidJS | Desktop/mobile/web MF shell, chrome, BFF proxy, deep links, WS proxy, local single-host orchestrator | OIDC sign-in + Bearer pass-through | Host shell (`@voidable/ui`) |
 | **Voidable** | Lit Web Components + TypeScript | Component library (`@voidable/ui`) and design tokens (`@voidable/theme`) | N/A (UI package) | Shared MF singleton (`0.23.0`) |
 | **Pylon** | Go | Fort-level OIDC discovery (`/api/discovery`), service health prober & proxy | OIDC Bearer JWT (Step B mTLS planned) | Headless API |
 | **Nexus** | Go | Node runtime daemon (`:8377`): Scheduler jobs (`/v1/jobs`), optional VMs/drives, allowlisted `:ro` shares, PTY console | Scoped keys (`nxk_`), TLS 1.3 mTLS, OIDC | Web UI (`scheduler/web`) |
@@ -23,7 +23,7 @@ Every WorkFort microservice owns a single bounded domain, exposes HTTP/CLI inter
 ## Component Boundaries
 
 ### Shell, Discovery, & UI
-- **Scope** hosts service remotes under `/forts/{fort}/...`, renders navigation (`display: "nav" | "menu"`), handles mobile/desktop deep links (`workfort:deep-link`), and proxies bidirectional WebSocket traffic (`pipe_ws`).
+- **WorkFort Application** (internal codename: **Scope**) hosts service remotes under `/forts/{fort}/...`, renders navigation (`display: "nav" | "menu"`), handles mobile/desktop deep links (`workfort:deep-link`), proxies bidirectional WebSocket traffic (`pipe_ws`), and embeds a local single-host stack orchestrator (Docker/Podman).
 - **Voidable** (`@voidable/ui`, `@voidable/theme`) provides the design system consumed by Scope and service remotes. Legacy `@workfort/ui` and `@workfort/auth` packages are retired.
 - **Pylon** aggregates configured downstream services, probes `GET /ui/health`, merges live `ServiceEntry` records for Scope, and advertises public OIDC config at `GET /api/discovery`.
 
@@ -40,4 +40,4 @@ Every WorkFort microservice owns a single bounded domain, exposes HTTP/CLI inter
 
 ### Retired Products
 - **Passport** has been superseded by generic OIDC, TLS 1.3 mTLS, self-generated service API keys, and `permissions.hujson`.
-- **Vulture** has been spun down; its protocol research (client-side compaction benchmarks, token refresh, and ACP auth findings) transfers directly into **Adjutant** and **Flow**.
+- **Vulture** is permanently retired; its protocol research (client-side compaction benchmarks, token refresh, and ACP auth findings) transfers into **Adjutant** and **Flow**, and single-host developer mode is built directly into the **WorkFort application** (`Scope`).

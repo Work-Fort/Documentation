@@ -38,7 +38,7 @@ Browser / Desktop / Mobile
 1. **Scope + Voidable Own the UI Stack**
    - `@workfort/ui` and `@workfort/auth` are retired.
    - All shared UI components and design tokens come from **Voidable** (`@voidable/ui` and `@voidable/theme` on SolidJS).
-   - **Scope** owns the micro-frontend shell, chrome, navigation, deep-link routing, authentication proxy, and desktop/mobile Tauri wrappers.
+   - The **WorkFort application** (internal codename: **Scope**) owns the micro-frontend shell, chrome, navigation, deep-link routing, authentication proxy, desktop/mobile Tauri wrappers, and local single-host container orchestration.
 
 2. **Dynamic Module Federation via Pylon Discovery**
    - Service UIs are compiled as standalone Vite Module Federation remotes and embedded into their Go binaries (`-tags ui`).
@@ -52,7 +52,7 @@ Browser / Desktop / Mobile
 
 4. **Compute & Agent Execution Model**
    - **Nexus** provides a single `:8377` daemon surface supporting both rootless sandboxed OCI jobs (`/v1/jobs`, cgroup/network isolated without requiring nested sandboxes inside containers) and optional Firecracker/VM + btrfs snapshot-cloning workloads (`/v1/vms`, `/v1/drives` when `vm-enabled: true`, backed by **Anvil** kernels).
-   - **Adjutant** replaces earlier experimental agent wrappers (Vulture is retired), focusing on a minimal Bash-first workflow, client-side KV-cache-preserving compaction for local OpenAI-compatible models, and ACP (`agy`, `claude`) execution.
+   - **Adjutant** replaces earlier experimental agent wrappers (Vulture is permanently retired), focusing on a minimal Bash-first workflow, client-side KV-cache-preserving compaction for local OpenAI-compatible models, and ACP (`agy`, `claude`) execution.
    - **Untrusted / research sandboxes** never hold upstream LLM keys or long-lived cluster credentials inside the sandbox; credentials remain on a host/controller proxy bound to revocable per-sandbox tokens.
 
 ## Request & Discovery Lifecycle
