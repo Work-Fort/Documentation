@@ -17,7 +17,7 @@ Every WorkFort microservice owns a single bounded domain, exposes HTTP/CLI inter
 | **Hive** | Go + SolidJS | Teams, hierarchical roles, documents, tasks, `get_provisioning`, agent leases | OIDC, mTLS, `hvk_`, `permissions.hujson` `"hive"` | Scope MF remote (`200`, `display: "nav"`) |
 | **Combine** | Go | Git repositories, Git LFS, SSH (`wish/v2`), issues, PRs, webhooks | OIDC, `cbk_`, mTLS, SSH CA, `permissions.hujson` `"combine"` | Headless (`267`) |
 | **Flow** | Go + SolidJS | Workflow orchestration, project bots, WORM audit sink, retention, `RuntimeDriver` | OIDC, TLS 1.3 mTLS, `flk_`, `permissions.hujson` `"flow"` | Scope MF remote (`200`, `display: "nav"`) |
-| **Adjutant** | Go / Node / Shell | Agent runner images & minimal harness (`openai`, `acp`, `tools-updater`) | Host proxy, TLS 1.3 mTLS, scoped file/env keys | Headless runtime |
+| **Adjutant** | Go / Node / Shell | Agent runner images & minimal harness (`acp`, native Anthropic/OpenAI-proxy & Copilot APIs, `tools-updater`) | Host proxy, TLS 1.3 mTLS, scoped file/env keys, API keys & GitHub auth | Headless runtime |
 | **Anvil** | Task / Linux / CI | Automated PGP/SHA-256 verified Firecracker-compatible Linux kernels (`x86_64`, `arm64`) | PGP-signed GitHub Releases | Headless build pipeline |
 
 ## Component Boundaries
@@ -35,7 +35,7 @@ Every WorkFort microservice owns a single bounded domain, exposes HTTP/CLI inter
 ### Code, Execution, & Kernels
 - **Combine** is a standalone hard fork of archived upstream `soft-serve` (preserving upstream MIT attribution while owning all security updates, SSH/LFS, auth, and Git storage optimizations independently).
 - **Nexus** unifies container job scheduling (`/v1/jobs` with rootless Podman isolation) and Firecracker microVM/btrfs drive orchestration (`/v1/vms`, `/v1/drives`, `/v1/drives/clone`, `/v1/vms/{id}/console`) behind `:8377`.
-- **Adjutant** packages the agent execution environment with strict secret hygiene (environment/file credentials only, no nested inner sandboxes inside Nexus containers).
+- **Adjutant** packages the agent execution environment with strict secret hygiene (environment/file credentials only, no nested inner sandboxes inside Nexus containers), supporting both ACP runtimes (`agy`, `claude`) and native in-binary API modes (Anthropic base URL + API key, OpenAI-compatible proxies such as Langfuse, and GitHub Copilot with GitHub auth).
 - **Anvil** builds minimal Firecracker kernels (`vmlinux`) on a 4-hour schedule with upstream kernel.org PGP verification and signed release checksums.
 
 ### Retired Products

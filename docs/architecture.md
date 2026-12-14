@@ -52,7 +52,7 @@ Browser / Desktop / Mobile
 
 4. **Compute & Agent Execution Model**
    - **Nexus** provides a single `:8377` daemon surface supporting both rootless sandboxed OCI jobs (`/v1/jobs`, cgroup/network isolated without requiring nested sandboxes inside containers) and optional Firecracker/VM + btrfs snapshot-cloning workloads (`/v1/vms`, `/v1/drives` when `vm-enabled: true`, backed by **Anvil** kernels).
-   - **Adjutant** replaces earlier experimental agent wrappers (Vulture is permanently retired), focusing on a minimal Bash-first workflow, client-side KV-cache-preserving compaction for local OpenAI-compatible models, and ACP (`agy`, `claude`) execution.
+   - **Adjutant** replaces earlier experimental agent wrappers (Vulture is permanently retired), focusing on a minimal Bash-first workflow that supports both **ACP execution** (`agy`, `claude`) and **native in-binary API mode** — Anthropic base URL + API key, OpenAI-compatible proxies (e.g., Langfuse or local models with client-side KV-cache-preserving compaction), and GitHub Copilot (via GitHub authentication).
    - **Untrusted / research sandboxes** never hold upstream LLM keys or long-lived cluster credentials inside the sandbox; credentials remain on a host/controller proxy bound to revocable per-sandbox tokens.
 
 ## Request & Discovery Lifecycle
