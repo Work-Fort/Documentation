@@ -7,19 +7,22 @@ title: Service Contract
 
 WorkFort services conform to a shared HTTP health/discovery contract, TypeScript Module Federation remote interface (for UI services), standardized WebSocket PTY protocol, and multi-arch release layout.
 
-## 1. Go HTTP Discovery Contract (`GET /ui/health`)
+## 1. HTTP Discovery Contract (`GET /ui/health`)
 
-Every service exposes `GET /ui/health` returning JSON matching Pylon's `domain.HealthManifest` alongside an explicit status code distinguishing UI-enabled binaries from healthy headless APIs:
+Every service exposes `GET /ui/health` returning ProtoJSON matching `workfort.common.v1.ServiceManifest` (unknown fields ignored) alongside an explicit status code distinguishing UI-enabled binaries from healthy headless APIs:
 
 | HTTP Status | Meaning | Pylon / Scope Interpretation |
 |---|---|---|
 | `200 OK` | Service healthy and ships embedded UI (`remoteEntry.js` present) | `connected: true`, `ui: true` |
 | `267` | Service healthy, headless / no UI built | `connected: true`, `ui: false` |
-| Non-200/267 or network error | Service unreachable | `connected: false` |
+| Non-200/267 or network error | Service unreachable or manifest dropped | `connected: false` (`ui: false`) |
 
-> **Migration note:** HTTP `267` replaces legacy `503` for healthy headless services so load balancers and health checks do not confuse "API-only" with "down."
+> **Status code notes:**
+> - HTTP `267` replaces legacy `503` for healthy headless services so load balancers and health checks do not confuse "API-only" with "down."
+> - Do **not** return HTTP `218` on `/ui/health` for onboarding/setup — setup mode is signaled via the `setup_mode: true` boolean inside a `200` or `267` `ServiceManifest` (`218` is reserved for degraded-connected non-`/ui/health` custom `health_path` probes).
+> - **Proxy boundary:** **Pylon** serves discovery, `/ui/health` probing, `/api/theme`, `/api/services`, and dynamic `/api/admin/services` CRUD only — it does not proxy service API or WebSocket traffic. **Scope** proxies `/forts/{fort}/api/{service}/*` directly to each service's Pylon-advertised `base_url`.
 
-### `HealthManifest` Payload
+### `workfort.common.v1.ServiceManifest` Payload
 
 ```json
 {
@@ -38,7 +41,7 @@ Every service exposes `GET /ui/health` returning JSON matching Pylon's `domain.H
 
 | Field | Type | Notes |
 |---|---|---|
-| `name` | `string` | Unique remote & route identifier |
+| `name` | `string` | Unique URL-safe slug (`^[a-z0-9][a-z0-9-]*$`) used as remote & proxy route identifier |
 | `label` | `string` | Human-readable label shown in Scope nav/app launcher |
 | `route` | `string` | Base route prefix (e.g., `/flow`, `/combine`, `/chat`) |
 | `setup_mode` | `bool` | Signals initial onboarding state when applicable |
@@ -56,9 +59,9 @@ UI-enabled Go binaries compile web assets via `-tags ui` and serve under `/ui/`:
 - `GET /ui/health`, `/ui/remoteEntry.js`, and HTML entrypoints: `Cache-Control: no-cache`
 - `/ui/assets/*` (content-hashed chunks/CSS): `Cache-Control: public, max-age=31536000, immutable`
 
-## 2. Scope Frontend Remote Contract (Voidable + SolidJS)
+## 2. Scope Frontend Remote Contract (Framework-Agnostic + Voidable)
 
-Service UIs are built as Vite Module Federation remotes (`@module-federation/vite`) exposing `./index` in `remoteEntry.js`.
+Service UIs are built as Vite Module Federation remotes (`@module-federation/vite`) exposing `./index` in `/ui/remoteEntry.js`. Scope loads `{name}/index` as an ES module (`type: 'module'`) from `/forts/{fort}/api/{service.name}/ui/remoteEntry.js?v={ui_hash || version}`.
 
 ### Required Exports (`ServiceModule`)
 
@@ -86,15 +89,14 @@ export interface ServiceModule {
 }
 ```
 
-Remotes mount cleanly into an arbitrary `HTMLElement` using SolidJS `render(...)` and track disposal callbacks per element (e.g., via `WeakMap<HTMLElement, () => void>`):
+Remotes mount imperatively into `el` using **any frontend framework** (Solid, React, Vue, Svelte, Lit, Angular, or vanilla JS) and clean up in `unmount(el)` (for example via `WeakMap<HTMLElement, () => void>`). Scope's `ServiceMount` mounts once per service — periodic service polls and in-app route changes do not remount the remote.
 
 ```ts
-import { render } from 'solid-js/web';
-
+// Example imperative mount (works with any framework)
 const roots = new WeakMap<HTMLElement, () => void>();
 
 export function mount(el: HTMLElement, props: MountProps) {
-  const dispose = render(() => <AppShell connected={props.connected} route={props.route} />, el);
+  const dispose = mountApp(el, props);
   roots.set(el, dispose);
 }
 
@@ -104,9 +106,9 @@ export function unmount(el: HTMLElement) {
 }
 ```
 
-### Shared MF Singletons
+### Shared MF Singletons & Theme Separation
 
-Scope and Voidable remotes share reactive runtime singletons so signals, stores, and Voidable component styles stay unified without version-split errors:
+Scope (`v0.36.0+`) isolates application frameworks and shares **only `@voidable/ui`** as a non-strict Module Federation singleton:
 
 ```ts
 // vite.config.ts
@@ -115,24 +117,40 @@ federation({
   filename: 'remoteEntry.js',
   exposes: { './index': './src/index.tsx' },
   shared: {
-    'solid-js': { singleton: true },
-    'solid-js/web': { singleton: true },
-    'solid-js/store': { singleton: true },
-    '@voidable/ui': { singleton: true },
+    '@voidable/ui': { singleton: true, import: false },
   },
 })
 ```
 
-- Install `@voidable/ui` and `@voidable/theme` (matching Scope's pinned release, currently `0.23.0`) plus `solid-js` (`^1.9.0`).
-- **Do not share `@solidjs/router`:** Module Federation's dev virtual module handling does not cleanly share ESM-only `@solidjs/router`; remotes receive initial `route` via `MountProps` and live updates via `workfort:deep-link` instead.
-- Use `props.apiBase ?? ''` when calling backend endpoints so requests flow through Scope's `/forts/{fort}/api/{service}/...` proxy with BFF auth headers injected automatically.
+- **Do not share `solid-js`, `solid-js/web`, `solid-js/store`, `@solidjs/router`, or `lit`:** Scope does not expose framework runtimes in its host `shared` map (`lit` is already resolved inside the shared `@voidable/ui` peer bundle). Bundle your own chosen UI framework inside your remote.
+- **Share `@voidable/ui` (currently `0.37.0`):** Every `<void-*>` custom element guards `customElements.define()`, injects zero CSS on import, and stores shared registries on `globalThis` via `Symbol.for(...)`. Because `customElements` is window-global (first-defined wins), declare your minimum compatible `@voidable/ui` version (`min_voidable_ui` in the [App Store catalog](./app-store.md)) and share `@voidable/ui` against the host shell.
+- **Do not bundle `@voidable/theme` CSS:** Scope loads `@voidable/theme` once and drives `data-theme`, `data-void-theme`, `data-void-skin`, and `--void-*` CSS custom properties on `<html>`. Because Voidable renders in Light DOM, `<void-*>` elements inside any framework inherit the active fort theme automatically.
+- **API & WebSocket base URL:** Always call backend endpoints via `props.apiBase ?? ''` (`/forts/{fort}/api/{service.name}`) so requests traverse Scope's proxy with `Authorization: Bearer <jwt>` injected automatically.
 
-### Deep-Link Navigation Contract
+### Host Globals Guaranteed Before `mount()`
 
-Scope normalizes incoming routes and notifies already-mounted remotes via `window` custom events:
+Scope initializes the following read-only globals before calling `mount(el, props)`:
 
-- **Initial mount:** `props.route` carries the requested sub-route/query/hash when mounted.
+| Global | Purpose |
+|---|---|
+| `window.__WORKFORT_HOUR_CYCLE__` | User time format preference (`'h23' \| 'h12'`) |
+| `window.__WORKFORT_TIME_ZONE__` | Active IANA time zone string |
+| `window.__WORKFORT_TIME_ZONE_OFFSETS__` | Time zone offset lookup map |
+| `window.__WORKFORT_ENTITIES__` | Cross-service entity resolver (`{ prefixes, resolve(ids, opts), navigate(route) }`, batching `POST /v1/refs` up to 100 IDs for `wi_`, `stp_`, `trn_`, `doc_`) |
+| `window.__WORKFORT_MEDIA__` | Tauri desktop/Android loopback proxy for streaming media playback and large uploads |
+
+### Deep-Link & Shell Navigation Contract
+
+Scope normalizes incoming routes and coordinates navigation via `window` custom events:
+
+- **Initial mount:** `props.route` carries `/forts/{fort}{path}{search}{hash}`.
 - **In-place navigation:** Scope dispatches `window.CustomEvent('workfort:deep-link', { detail })` where `detail` includes `{ rawRoute, serviceRoute, path, search, hash, channel, messageId }`. (For `/chat`, Scope also emits `workfort:open-channel`.)
+- **Navigating to another shell route:** Remotes dispatch `window.dispatchEvent(new CustomEvent('workfort:open-route', { detail: '/...' }))`.
+
+### Streaming Media (`Range` / `206`) & Large Uploads
+
+- **Seekable / streaming media (signed URLs):** Because browser `<audio>` / `<video>` elements cannot attach custom headers, serve seekable media under `/media/...` (one or more safe path segments, e.g. `/media/{id}` or `/media/clips/{id}`) protected by short-lived HMAC query parameters (`?exp=<unix>&sig=<hmac>`). Both `scope-server` (via `props.apiBase`) and Tauri desktop/Android (via `window.__WORKFORT_MEDIA__.baseUrl(fort, service)`) forward `GET`/`HEAD` requests under `/media/...` with `Range`/`206` streaming and **without** Bearer tokens or cookies.
+- **Large multipart / binary uploads:** Requests using `POST`, `PUT`, or `PATCH` with `multipart/*`, `application/octet-stream`, `audio/*`, `video/*`, `image/*`, or `Content-Length > 10 MiB` stream without body buffering through `scope-server` (90s idle timeout, 15m post-body response timeout) and through `window.__WORKFORT_MEDIA__` on Tauri (authenticated via `uploadHeaders` / `x-workfort-media-secret`).
 
 ### UI Version Refresh & Idle-Safe Reload (`workfort:update-available`)
 
@@ -161,3 +179,4 @@ Services exposing terminal or console WebSockets declare their path in `ws_paths
 - **Dual-architecture containers & binaries:** CI releases publish multi-arch container images (`linux/amd64`, `linux/arm64`) and native release binaries (building Go with `-tags ui` for services that ship frontends).
 - **Automated tagging:** Tag releases from `master` using upstream semver tag automation (`default_bump: false`, avoiding `!` / `BREAKING CHANGE:` markers pre-1.0).
 - **Zero deployment leakage:** Public repositories, docs, Dockerfiles, and tests must contain zero organization-specific hostnames, CA bundles, credentials, or internal domain names.
+- **App Store distribution:** Third-party containerized MFE apps can be listed in the curated WorkFort App Store catalog (`catalog.json`) or registered directly via Pylon `/api/admin/services`. See the [App Store & Catalog Contract](./app-store.md).

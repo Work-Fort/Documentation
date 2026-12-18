@@ -5,6 +5,7 @@ const sidebars: SidebarsConfig = {
     'architecture',
     'services',
     'service-contract',
+    'app-store',
     'auth',
     'dev-workflow',
     'roadmap',

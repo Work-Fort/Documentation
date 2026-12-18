@@ -24,7 +24,14 @@ Services expose a uniform OIDC configuration contract (with service-prefixed env
 
 Identity extraction resolves `preferred_username` (falling back to `sub`) along with validated `groups` claims.
 
-In browser flows through **Scope**, the shell performs OIDC login (discoverable via **Pylon**'s `GET /api/discovery`) and attaches `Authorization: Bearer <jwt>` on proxied requests. Services never handle browser cookies directly.
+In browser flows through **Scope**, the shell performs OIDC login (discoverable via **Pylon**'s `GET /api/discovery`) and attaches `Authorization: Bearer <jwt>` on proxied HTTP and WebSocket requests (via session-to-JWT exchange on `scope-server`, or auto-refreshed OIDC access tokens on Tauri desktop/Android). Services never handle browser cookies directly.
+
+### Local Single-Host Mode (`--local-auth`)
+
+In local desktop / single-host forts, **Pylon** acts as the built-in OIDC issuer (`/.well-known/openid-configuration`, `/.well-known/jwks.json`) with audience `workfort-local`:
+
+- The token `iss` claim uses Pylon's host loopback URL, while containerized apps running inside the local container network fetch signing keys from Pylon's internal container address (for example `http://pylon:18000/.well-known/jwks.json`).
+- Containerized WorkFort apps should therefore accept **separate** configuration for issuer, audience, and JWKS URL — mapped via the standard App Store catalog placeholders `${WORKFORT_OIDC_ISSUER}`, `${WORKFORT_OIDC_AUDIENCE}`, and `${WORKFORT_OIDC_JWKS_URL}` — so the same image works seamlessly in both remote OIDC forts and `--local-auth` desktop forts.
 
 ## 2. Agent & Service Auth: Dedicated TLS 1.3 mTLS + Scoped API Keys
 
