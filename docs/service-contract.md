@@ -17,10 +17,11 @@ Every service exposes `GET /ui/health` returning ProtoJSON matching `workfort.co
 | `267` | Service healthy, headless / no UI built | `connected: true`, `ui: false` |
 | Non-200/267 or network error | Service unreachable or manifest dropped | `connected: false` (`ui: false`) |
 
-> **Status code notes:**
-> - HTTP `267` replaces legacy `503` for healthy headless services so load balancers and health checks do not confuse "API-only" with "down."
+> **Probing & proxy boundary notes:**
+> - HTTP `267` replaces legacy `503` for healthy headless services so load balancers and health checks do not confuse "API-only" with "down." Pylon rejects `503` and drops the manifest.
 > - Do **not** return HTTP `218` on `/ui/health` for onboarding/setup — setup mode is signaled via the `setup_mode: true` boolean inside a `200` or `267` `ServiceManifest` (`218` is reserved for degraded-connected non-`/ui/health` custom `health_path` probes).
-> - **Proxy boundary:** **Pylon** serves discovery, `/ui/health` probing, `/api/theme`, `/api/services`, and dynamic `/api/admin/services` CRUD only — it does not proxy service API or WebSocket traffic. **Scope** proxies `/forts/{fort}/api/{service}/*` directly to each service's Pylon-advertised `base_url`.
+> - **Unauthenticated `/ui/health` & `probe_url`:** Pylon probes `GET /ui/health` without a bearer token or client certificate and follows HTTP redirects. Services sitting behind forward-auth or mTLS must exempt `/ui/health` (a `302` login redirect fails manifest decoding) or register an unauthenticated internal `probe_url` reachable from Pylon. Keep the path ending in `/ui/health` — any custom `health_path` forces `ui: false`.
+> - **Proxy boundary & reachability:** **Pylon** serves discovery, `/ui/health` probing, `/api/theme`, `/api/services`, and dynamic `/api/admin/services` CRUD only — it does not proxy service API or WebSocket traffic. **Scope** proxies `/forts/{fort}/api/{service}/*` directly to each service's Pylon-advertised `url` (`base_url`), so the registered `url` must be reachable from both the Scope Web BFF and desktop/mobile Scope clients, while an optional `probe_url` only needs to be reachable from Pylon.
 
 ### `workfort.common.v1.ServiceManifest` Payload
 
@@ -45,7 +46,7 @@ Every service exposes `GET /ui/health` returning ProtoJSON matching `workfort.co
 | `label` | `string` | Human-readable label shown in Scope nav/app launcher |
 | `route` | `string` | Base route prefix (e.g., `/flow`, `/combine`, `/chat`) |
 | `setup_mode` | `bool` | Signals initial onboarding state when applicable |
-| `admin_only` | `bool` | Restricts UI visibility to admin principals |
+| `admin_only` | `bool` | **UI-advisory only** — hints Scope to restrict nav/menu visibility to admin principals. `GET /api/services` returns the full catalog to any authenticated fort user and Pylon does not proxy API traffic, so services **must** validate the fort OIDC JWT and enforce admin group/role authorization on every API and WebSocket route themselves |
 | `display` | `"nav" \| "menu"` | `"nav"` places service in primary navigation bar; `"menu"` places it in overflow/app menu |
 | `version` | `string` (optional) | Running service build/release version (forwarded by Pylon `/api/services`) |
 | `ui_hash` | `string` (optional) | Deterministic 16-hex SHA-256 prefix over embedded UI entrypoints (omitted on headless `267` responses) |
@@ -123,7 +124,8 @@ federation({
 ```
 
 - **Do not share `solid-js`, `solid-js/web`, `solid-js/store`, `@solidjs/router`, or `lit`:** Scope does not expose framework runtimes in its host `shared` map (`lit` is already resolved inside the shared `@voidable/ui` peer bundle). Bundle your own chosen UI framework inside your remote.
-- **Share `@voidable/ui` (currently `0.37.0`):** Every `<void-*>` custom element guards `customElements.define()`, injects zero CSS on import, and stores shared registries on `globalThis` via `Symbol.for(...)`. Because `customElements` is window-global (first-defined wins), declare your minimum compatible `@voidable/ui` version (`min_voidable_ui` in the [App Store catalog](./app-store.md)) and share `@voidable/ui` against the host shell.
+- **Share `@voidable/ui` (currently `0.37.0`) when used:** `@voidable/ui` is optional in `shared` if an MFE does not use Voidable components, and **required** with `{ singleton: true, import: false }` if it does, to avoid duplicate custom-element registration. Every `<void-*>` custom element guards `customElements.define()`, injects zero CSS on import, and stores shared registries on `globalThis` via `Symbol.for(...)`. Because `customElements` is window-global (first-defined wins), declare your minimum compatible `@voidable/ui` version (`min_voidable_ui` in the [App Store catalog](./app-store.md)).
+- **Do not share `@workfort/auth`:** Third-party MFEs do not need `@workfort/auth` in `shared` (Scope retains it only for legacy compatibility pending retirement). Scope's Web BFF and Tauri proxy already attach the fort's OIDC `Authorization: Bearer <jwt>` header on every `/forts/{fort}/api/{service.name}/*` HTTP and WebSocket request.
 - **Do not bundle `@voidable/theme` CSS:** Scope loads `@voidable/theme` once and drives `data-theme`, `data-void-theme`, `data-void-skin`, and `--void-*` CSS custom properties on `<html>`. Because Voidable renders in Light DOM, `<void-*>` elements inside any framework inherit the active fort theme automatically.
 - **API & WebSocket base URL:** Always call backend endpoints via `props.apiBase ?? ''` (`/forts/{fort}/api/{service.name}`) so requests traverse Scope's proxy with `Authorization: Bearer <jwt>` injected automatically.
 
@@ -151,6 +153,20 @@ Scope normalizes incoming routes and coordinates navigation via `window` custom 
 
 - **Seekable / streaming media (signed URLs):** Because browser `<audio>` / `<video>` elements cannot attach custom headers, serve seekable media under `/media/...` (one or more safe path segments, e.g. `/media/{id}` or `/media/clips/{id}`) protected by short-lived HMAC query parameters (`?exp=<unix>&sig=<hmac>`). Both `scope-server` (via `props.apiBase`) and Tauri desktop/Android (via `window.__WORKFORT_MEDIA__.baseUrl(fort, service)`) forward `GET`/`HEAD` requests under `/media/...` with `Range`/`206` streaming and **without** Bearer tokens or cookies.
 - **Large multipart / binary uploads:** Requests using `POST`, `PUT`, or `PATCH` with `multipart/*`, `application/octet-stream`, `audio/*`, `video/*`, `image/*`, or `Content-Length > 10 MiB` stream without body buffering through `scope-server` (90s idle timeout, 15m post-body response timeout) and through `window.__WORKFORT_MEDIA__` on Tauri (authenticated via `uploadHeaders` / `x-workfort-media-secret`).
+
+### WebAuthn / Hardware-Key Step-Up (Out-of-Band System Browser)
+
+Inside Scope, MFEs execute under Scope's document origin rather than the service's own HTTPS domain:
+
+- **Scope Web:** Scope's own HTTPS origin
+- **Tauri Desktop (Linux / macOS):** `tauri://localhost` (custom scheme — `navigator.credentials` WebAuthn is unsupported)
+- **Tauri Desktop (Windows) & Android:** `http(s)://tauri.localhost` (non-registrable origin; Android WebView also lacks native WebAuthn)
+
+Services that require WebAuthn/FIDO2 step-up (such as hardware-key unlock ceremonies or time-bounded elevation grants) must run the ceremony **out-of-band in the system browser** rather than calling `navigator.credentials` inside the MFE:
+
+1. From the MFE, open the service's own HTTPS unlock URL using `window.open(unlockUrl, '_blank')`.
+2. Scope's external-link handler automatically routes `_blank` external HTTPS links to the OS or Android system browser, where native USB/NFC FIDO2 works directly against the service's real RP ID.
+3. Once approved, the MFE observes the active grant over its normal Scope-proxied API (`/forts/{fort}/api/{service.name}/*`).
 
 ### UI Version Refresh & Idle-Safe Reload (`workfort:update-available`)
 
